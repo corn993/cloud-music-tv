@@ -28,7 +28,7 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 1. 在 GitHub 新建空仓库，把本目录所有文件（含 `.github/workflows/build-tvos.yml`）推送到 `main` 分支
 2. 打开仓库 → **Actions** → **Build CloudMusicTV IPA** → **Run workflow**
 3. 约 2～4 分钟后，在本次运行页面底部 **Artifacts** 下载 `CloudMusicTV-v0.x.ipa`
-4. 用 **atvloadly**（`http://<N1_IP>:5533`）侧载该未签名 IPA 到 Apple TV
+4. 侧载该未签名 IPA 到 Apple TV
 
 > 免费 Apple ID 证书 7 天到期，由 atvloadly 自动续签（保持 N1 上的 atvloadly 容器运行即可）。
 
