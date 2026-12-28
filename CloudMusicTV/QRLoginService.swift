@@ -244,7 +244,7 @@ final class QRLoginService: ObservableObject {
         req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
         req.setValue("https://pan.baidu.com/", forHTTPHeaderField: "Referer")
         let (_, response) = try await session.data(for: req)
-        var cookies = Self.parseCookies(from: response)
+        var cookies = (response as? HTTPURLResponse).map { Self.parseCookies(from: $0) } ?? [:]
         // 302 跳转后的 Set-Cookie 需从会话 Cookie 存储中补全
         if let stored = session.configuration.httpCookieStorage?.cookies {
             for c in stored where c.domain.hasSuffix("baidu.com") {
