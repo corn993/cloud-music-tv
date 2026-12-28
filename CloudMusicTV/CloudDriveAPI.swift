@@ -1,35 +1,58 @@
 import Foundation
 
-/// 直接调用百度网盘 / 阿里云盘开放平台 API，无需 NAS 或任何自建后端。
-/// 刷新令牌通过 OpenList 公共中继接口换取 access_token，令牌仅保存在本机 Keychain。
+/// 百度网盘 / 阿里云盘官方接口直连，扫码登录与凭据刷新均不经过 OpenList 或自建服务器。
 final class CloudDriveAPI {
     static let shared = CloudDriveAPI()
     private let session = URLSession(configuration: .default)
+    private static let pcUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
     private init() {}
 
-    // MARK: - Token 刷新
+    // MARK: - 凭据校验与刷新
 
-    func refresh(provider: Provider, refreshToken: String) async throws -> (accessToken: String, refreshToken: String) {
-        var comps = URLComponents(string: provider.renewAPI)!
-        comps.queryItems = [
-            URLQueryItem(name: "refresh_ui", value: refreshToken),
-            URLQueryItem(name: "server_use", value: "true"),
-            URLQueryItem(name: "driver_txt", value: provider.driverTag)
-        ]
-        guard let url = comps.url else { throw LibraryError.badResponse("无法构造刷新地址") }
-        let (data, _) = try await session.data(from: url)
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw LibraryError.badResponse("刷新接口返回非 JSON：\(String(data: data, encoding: .utf8) ?? "")")
+    func refresh(account: Account) async throws -> Account {
+        switch account.provider {
+        case .baidu:
+            // 百度扫码登录得到的是 BDUSS Cookie，有效期约 30 天；此处验证是否仍有效
+            var req = URLRequest(url: URL(string: "https://pan.baidu.com/api/user/getinfo")!)
+            req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
+            req.setValue("https://pan.baidu.com/disk/main", forHTTPHeaderField: "Referer")
+            req.setValue("https://pan.baidu.com", forHTTPHeaderField: "Origin")
+            req.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+            req.setValue(account.refreshToken, forHTTPHeaderField: "Cookie")
+            let (data, _) = try await session.data(for: req)
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            if let errno = obj["errno"] as? Int, errno != 0 {
+                throw LibraryError.notLoggedIn(.baidu)
+            }
+            return account
+
+        case .aliyun:
+            var req = URLRequest(url: URL(string: "https://auth.alipan.com/v2/account/token")!)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "refresh_token": account.refreshToken,
+                "grant_type": "refresh_token"
+            ])
+            let (data, _) = try await session.data(for: req)
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let access = obj["access_token"] as? String, !access.isEmpty,
+                  let refresh = obj["refresh_token"] as? String, !refresh.isEmpty else {
+                throw LibraryError.badResponse("阿里云盘刷新令牌失败：\(String(data: data, encoding: .utf8) ?? "")")
+            }
+            var updated = Account(
+                provider: .aliyun,
+                refreshToken: refresh,
+                accessToken: access,
+                driveID: account.driveID,
+                updatedAt: Date()
+            )
+            if updated.driveID == nil {
+                updated.driveID = try await fetchDefaultDriveID(accessToken: access)
+            }
+            return updated
         }
-        if let text = obj["text"] as? String, !text.isEmpty {
-            throw LibraryError.badResponse(text)
-        }
-        guard let access = obj["access_token"] as? String, !access.isEmpty,
-              let refresh = obj["refresh_token"] as? String, !refresh.isEmpty else {
-            throw LibraryError.badResponse("未取得有效令牌，请确认 Refresh Token 来源正确")
-        }
-        return (access, refresh)
     }
 
     func validAccount(for provider: Provider) async throws -> Account {
@@ -37,23 +60,59 @@ final class CloudDriveAPI {
             throw LibraryError.notLoggedIn(provider)
         }
         do {
-            let refreshed = try await refresh(provider: provider, refreshToken: saved.refreshToken)
-            let account = Account(
-                provider: provider,
-                refreshToken: refreshed.refreshToken,
-                accessToken: refreshed.accessToken,
-                driveID: saved.driveID,
-                updatedAt: Date()
-            )
-            TokenStore.shared.save(account)
-            return account
+            let refreshed = try await refresh(account: saved)
+            TokenStore.shared.save(refreshed)
+            return refreshed
         } catch {
-            // 网络短暂失败时，沿用尚未过期的 access_token
-            if !saved.accessToken.isEmpty && !(error is LibraryError) {
+            // 百度网络短暂失败时沿用尚未过期的 Cookie
+            if provider == .baidu && !saved.refreshToken.isEmpty && !(error is LibraryError) {
                 return saved
             }
             throw error
         }
+    }
+
+    private func baiduHeaders(cookie: String) -> [String: String] {
+        [
+            "User-Agent": Self.pcUA,
+            "Referer": "https://pan.baidu.com/disk/main",
+            "Origin": "https://pan.baidu.com",
+            "X-Requested-With": "XMLHttpRequest",
+            "Cookie": cookie
+        ]
+    }
+
+    private func aliRequest(url: String, accessToken: String, body: [String: Any]) throws -> URLRequest {
+        var req = URLRequest(url: URL(string: url)!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("https://www.alipan.com", forHTTPHeaderField: "Origin")
+        req.setValue("https://www.alipan.com/", forHTTPHeaderField: "Referer")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return req
+    }
+
+    private func fetchDefaultDriveID(accessToken: String) async throws -> String {
+        let req = try aliRequest(url: "https://api.alipan.com/v2/drive/get_default_drive", accessToken: accessToken, body: [:])
+        let (data, _) = try await session.data(for: req)
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if let code = obj["code"], !(code is NSNull) {
+            throw LibraryError.badResponse("阿里云盘获取 drive_id：\(code) \(obj["message"] ?? "")")
+        }
+        guard let drive = (obj["default_drive_id"] as? String) ?? (obj["drive_id"] as? String), !drive.isEmpty else {
+            throw LibraryError.badResponse("阿里云盘未返回 default_drive_id：\(String(data: data, encoding: .utf8) ?? "")")
+        }
+        return drive
+    }
+
+    private func driveID(for account: Account) async throws -> String {
+        if let cached = account.driveID, !cached.isEmpty { return cached }
+        let drive = try await fetchDefaultDriveID(accessToken: account.accessToken)
+        var updated = account
+        updated.driveID = drive
+        TokenStore.shared.save(updated)
+        return drive
     }
 
     // MARK: - 列目录
@@ -68,58 +127,49 @@ final class CloudDriveAPI {
     }
 
     private func listBaidu(account: Account, dir: String) async throws -> [CloudItem] {
-        var result: [CloudItem] = []
+        let cookie = account.refreshToken
+        let headers = baiduHeaders(cookie: cookie)
         let limit = 1000
-        var start = 0
+        var result: [CloudItem] = []
+        var page = 1
         while true {
-            var comps = URLComponents(string: "https://pan.baidu.com/rest/2.0/xpan/file")!
+            var comps = URLComponents(string: "https://pan.baidu.com/api/list")!
             comps.queryItems = [
-                URLQueryItem(name: "method", value: "list"),
+                URLQueryItem(name: "app_id", value: "250528"),
                 URLQueryItem(name: "dir", value: dir),
-                URLQueryItem(name: "start", value: String(start)),
-                URLQueryItem(name: "limit", value: String(limit)),
-                URLQueryItem(name: "web", value: "web"),
-                URLQueryItem(name: "access_token", value: account.accessToken)
+                URLQueryItem(name: "order", value: "name"),
+                URLQueryItem(name: "desc", value: "0"),
+                URLQueryItem(name: "num", value: String(limit)),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "web", value: "1"),
+                URLQueryItem(name: "channel", value: "chunlei"),
+                URLQueryItem(name: "clienttype", value: "0")
             ]
-            let (data, _) = try await session.data(from: comps.url!)
-            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            var req = URLRequest(url: comps.url!)
+            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+            let (data, _) = try await session.data(for: req)
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             if let errno = obj["errno"] as? Int, errno != 0 {
-                throw LibraryError.badResponse("百度网盘 errno=\(errno)")
+                throw LibraryError.badResponse("百度网盘 errno=\(errno)，请重新扫码登录")
             }
             let list = obj["list"] as? [[String: Any]] ?? []
             for f in list {
-                let name = f["name"] as? String ?? ""
+                let name = (f["server_filename"] as? String) ?? (f["name"] as? String) ?? ""
                 let fpath = f["path"] as? String ?? ""
                 let isdir = (f["isdir"] as? Int) == 1
                 let size = (f["size"] as? NSNumber)?.int64Value ?? 0
                 let fsid = "\(f["fs_id"] ?? fpath)"
+                let thumb = (f["thumbs"] as? [String: Any])?["url1"] as? String
                 result.append(CloudItem(
                     id: fsid, name: name, isDir: isdir, size: size,
-                    provider: .baidu, parentID: dir, path: fpath, thumbnail: nil
+                    provider: .baidu, parentID: dir, path: fpath, thumbnail: thumb
                 ))
             }
             if list.count < limit { break }
-            start += limit
+            page += 1
+            if page > 50 { break }
         }
         return result
-    }
-
-    private func driveID(for account: Account) async throws -> String {
-        if let cached = account.driveID, !cached.isEmpty { return cached }
-        var req = URLRequest(url: URL(string: "https://openapi.alipan.com/adrive/v1.0/user/getDriveInfo")!)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(account.accessToken)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data("{}".utf8)
-        let (data, _) = try await session.data(for: req)
-        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-        guard let drive = obj["default_drive_id"] as? String, !drive.isEmpty else {
-            throw LibraryError.badResponse("阿里云盘未返回 default_drive_id：\(String(data: data, encoding: .utf8) ?? "")")
-        }
-        var updated = account
-        updated.driveID = drive
-        TokenStore.shared.save(updated)
-        return drive
     }
 
     private func listAliyun(account: Account, parentID: String) async throws -> [CloudItem] {
@@ -127,21 +177,16 @@ final class CloudDriveAPI {
         var marker = ""
         var result: [CloudItem] = []
         repeat {
-            var req = URLRequest(url: URL(string: "https://openapi.alipan.com/adrive/v1.0/openFile/list")!)
-            req.httpMethod = "POST"
-            req.setValue("Bearer \(account.accessToken)", forHTTPHeaderField: "Authorization")
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let body: [String: Any] = [
+            let req = try aliRequest(url: "https://api.alipan.com/v2/drive/file_list", accessToken: account.accessToken, body: [
                 "drive_id": drive,
                 "parent_file_id": parentID,
                 "limit": 200,
                 "marker": marker,
                 "order_by": "name",
                 "order_direction": "ASC"
-            ]
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            ])
             let (data, _) = try await session.data(for: req)
-            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             if let code = obj["code"], !(code is NSNull) {
                 throw LibraryError.badResponse("阿里云盘错误：\(code) \(obj["message"] ?? "")")
             }
@@ -170,44 +215,42 @@ final class CloudDriveAPI {
         let account = try await validAccount(for: item.provider)
         switch item.provider {
         case .baidu:
-            var comps = URLComponents(string: "https://pan.baidu.com/rest/2.0/xpan/multimedia")!
+            var comps = URLComponents(string: "https://pan.baidu.com/api/filemetas")!
             comps.queryItems = [
-                URLQueryItem(name: "method", value: "filemetas"),
                 URLQueryItem(name: "fsids", value: "[\(item.id)]"),
-                URLQueryItem(name: "dlink", value: "1"),
-                URLQueryItem(name: "access_token", value: account.accessToken)
+                URLQueryItem(name: "dlink", value: "1")
             ]
-            let (data, _) = try await session.data(from: comps.url!)
-            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            var req = URLRequest(url: comps.url!)
+            for (k, v) in baiduHeaders(cookie: account.refreshToken) {
+                req.setValue(v, forHTTPHeaderField: k)
+            }
+            let (data, _) = try await session.data(for: req)
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             if let errno = obj["errno"] as? Int, errno != 0 {
                 throw LibraryError.badResponse("百度网盘获取直链 errno=\(errno)")
             }
             guard let list = obj["list"] as? [[String: Any]],
                   let dlink = list.first?["dlink"] as? String,
-                  var url = URL(string: dlink) else {
+                  let url = URL(string: dlink) else {
                 throw LibraryError.badResponse("百度网盘未返回下载直链")
             }
-            // 官方接口需要将 access_token 附到 dlink 上，并携带 pan.baidu.com UA
-            var c = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-            c.queryItems = (c.queryItems ?? []) + [URLQueryItem(name: "access_token", value: account.accessToken)]
-            url = c.url!
-            return (url, ["User-Agent": "pan.baidu.com"])
+            return (url, [
+                "User-Agent": "pan.baidu.com",
+                "Cookie": account.refreshToken,
+                "Referer": "https://pan.baidu.com/disk/main"
+            ])
 
         case .aliyun:
             let drive = try await driveID(for: account)
-            var req = URLRequest(url: URL(string: "https://openapi.alipan.com/adrive/v1.0/openFile/getDownloadUrl")!)
-            req.httpMethod = "POST"
-            req.setValue("Bearer \(account.accessToken)", forHTTPHeaderField: "Authorization")
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONSerialization.data(withJSONObject: [
+            let req = try aliRequest(url: "https://api.alipan.com/v2/file/get_download_url", accessToken: account.accessToken, body: [
                 "drive_id": drive, "file_id": item.id, "expire_sec": 14400
             ])
             let (data, _) = try await session.data(for: req)
-            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             guard let urlString = obj["url"] as? String, let url = URL(string: urlString) else {
                 throw LibraryError.badResponse("阿里云盘未返回下载直链：\(String(data: data, encoding: .utf8) ?? "")")
             }
-            return (url, [:])
+            return (url, ["Referer": "https://www.alipan.com/"])
         }
     }
 
@@ -215,10 +258,9 @@ final class CloudDriveAPI {
 
     func scanLibrary(onProgress: ((String) -> Void)? = nil) async -> [Track] {
         var tracks: [Track] = []
-        let accounts = TokenStore.shared.accounts
-        for account in accounts {
+        for provider in Provider.allCases {
             do {
-                let valid = try await validAccount(for: account.provider)
+                let valid = try await validAccount(for: provider)
                 let root = CloudItem(
                     id: "root", name: valid.provider.title, isDir: true, size: 0,
                     provider: valid.provider, parentID: "", path: valid.provider == .baidu ? "/" : "root",
@@ -226,7 +268,7 @@ final class CloudDriveAPI {
                 )
                 try await walk(item: root, account: valid, depth: 0, album: "", into: &tracks, onProgress: onProgress)
             } catch {
-                onProgress?("\(account.provider.title)：\(error.localizedDescription)")
+                onProgress?("\(provider.title)：\(error.localizedDescription)")
             }
         }
         return tracks

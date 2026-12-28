@@ -13,26 +13,19 @@ enum Provider: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var renewAPI: String {
+    var appHint: String {
         switch self {
-        case .baidu: return "https://api.oplist.org/baiduyun/renewapi"
-        case .aliyun: return "https://api.oplist.org/alicloud/renewapi"
+        case .baidu: return "百度网盘 App 或百度 App"
+        case .aliyun: return "阿里云盘 App"
         }
     }
-
-    var driverTag: String {
-        switch self {
-        case .baidu: return "baiduyun_go"
-        case .aliyun: return "alicloud_qr"
-        }
-    }
-
-    var tokenToolURL: String { "https://api.oplist.org/" }
 }
 
 struct Account: Codable, Identifiable {
     let provider: Provider
+    /// 百度：登录 Cookie（BDUSS/STOKEN...）；阿里云盘：网页 refreshToken
     var refreshToken: String
+    /// 阿里云盘 accessToken；百度留空
     var accessToken: String
     var driveID: String?
     var updatedAt: Date
@@ -100,7 +93,7 @@ enum LibraryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notLoggedIn(let p): return "尚未登录 \(p.title)，请先在「设置」中完成授权"
+        case .notLoggedIn(let p): return "尚未登录 \(p.title)，请先在「设置」中扫码登录"
         case .badResponse(let s): return "网盘返回异常：\(s)"
         case .network(let s): return "网络请求失败：\(s)"
         }

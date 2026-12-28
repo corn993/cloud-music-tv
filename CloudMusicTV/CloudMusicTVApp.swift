@@ -11,27 +11,6 @@ struct CloudMusicTVApp: App {
                 .environmentObject(audio)
                 .environmentObject(store)
                 .onAppear {
-                    let store = self.store
-                    PairingServer.shared.start { provider, token in
-                        Task { @MainActor in
-                            do {
-                                let refreshed = try await CloudDriveAPI.shared.refresh(provider: provider, refreshToken: token)
-                                let account = Account(
-                                    provider: provider,
-                                    refreshToken: refreshed.refreshToken,
-                                    accessToken: refreshed.accessToken,
-                                    driveID: nil,
-                                    updatedAt: Date()
-                                )
-                                TokenStore.shared.save(account)
-                                store.refreshAccounts()
-                                store.status = "\(provider.title) 授权成功，正在扫描歌曲…"
-                                store.scan()
-                            } catch {
-                                store.errorMessage = "授权失败：\(error.localizedDescription)"
-                            }
-                        }
-                    }
                     if !store.accounts.isEmpty {
                         store.scan()
                     }
@@ -53,6 +32,14 @@ final class LibraryStore: ObservableObject {
 
     func refreshAccounts() {
         accounts = TokenStore.shared.accounts
+    }
+
+    func onLoggedIn(_ account: Account) {
+        TokenStore.shared.save(account)
+        refreshAccounts()
+        status = "\(account.provider.title) 登录成功，正在扫描歌曲…"
+        errorMessage = nil
+        scan()
     }
 
     func disconnect(_ provider: Provider) {
