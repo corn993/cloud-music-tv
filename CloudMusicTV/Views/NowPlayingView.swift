@@ -15,7 +15,7 @@ struct NowPlayingView: View {
 
             // 低亮度氛围封面：避免电视反光时文字看不清
             if let image = audio.artworkImage {
-                image.resizable().scaledToFill()
+                Image(uiImage: image).resizable().scaledToFill()
                     .ignoresSafeArea()
                     .blur(radius: 65)
                     .opacity(0.16)
@@ -68,7 +68,7 @@ struct NowPlayingView: View {
                         ZStack {
                             Theme.card()
                             if let image = audio.artworkImage {
-                                image.resizable().scaledToFill()
+                                Image(uiImage: image).resizable().scaledToFill()
                                     .frame(width: 360, height: 360)
                                     .clipShape(RoundedRectangle(cornerRadius: 18))
                             } else if let s = track?.artworkURL, let url = URL(string: s) {
