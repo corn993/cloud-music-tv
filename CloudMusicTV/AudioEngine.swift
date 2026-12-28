@@ -146,7 +146,7 @@ final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
                 "Accept-Ranges": "bytes"
             ]
             loadingRequest.response = HTTPURLResponse(
-                url: loadingRequest.url,
+                url: loadingRequest.request.url ?? URL(string: "cloudmusictv://stream")!,
                 statusCode: http.statusCode,
                 httpVersion: "HTTP/1.1",
                 headerFields: fields
