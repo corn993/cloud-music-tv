@@ -19,7 +19,9 @@ Apple TV (CloudMusicTV.ipa)
 
 ## 编译 IPA（GitHub Actions）
 
-本机 Windows 无法编译 tvOS，用 GitHub 云端 macOS 编译：
+本机 Windows 无法编译 tvOS，用 GitHub 云端 macOS 编译。已验证构建通过的仓库：<https://github.com/corn993/cloud-music-tv>（Artifacts 中可直接下载 `CloudMusicTV-IPA`）。
+
+从零自建时：
 
 1. 在 GitHub 新建空仓库，把本目录所有文件（含 `.github/workflows/build-tvos.yml`）推送到 `main` 分支
 2. 打开仓库 → **Actions** → **Build CloudMusicTV IPA** → **Run workflow**
