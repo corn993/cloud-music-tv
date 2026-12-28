@@ -110,18 +110,20 @@ struct SettingsView: View {
 
 /// tvOS 胶囊按钮：聚焦时高亮描边并轻微放大，便于确认焦点位置
 struct TVPillButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 26)
             .padding(.vertical, 12)
             .background(
-                configuration.isFocused ? Color.accentColor.opacity(0.55) : Color.white.opacity(0.10),
+                isFocused ? Color.accentColor.opacity(0.55) : Color.white.opacity(0.10),
                 in: Capsule()
             )
             .overlay(
                 Capsule()
-                    .stroke(configuration.isFocused ? Color.white : Color.clear, lineWidth: 2)
+                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 2)
             )
-            .scaleEffect(configuration.isFocused ? 1.04 : 1.0)
+            .scaleEffect(isFocused ? 1.04 : 1.0)
     }
 }
