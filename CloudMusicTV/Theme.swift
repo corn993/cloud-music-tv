@@ -33,14 +33,15 @@ struct TVPillButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var primary = false
     var destructive = false
+    var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
         let tint = destructive ? Theme.danger : (primary ? Theme.accent : Theme.text)
         return configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundColor(isFocused ? .white : tint)
-            .padding(.horizontal, 26)
-            .padding(.vertical, 12)
+            .padding(.horizontal, compact ? 14 : 26)
+            .padding(.vertical, compact ? 6 : 12)
             .background(
                 isFocused
                     ? (destructive ? Theme.danger.opacity(0.75) : Theme.accent.opacity(0.55))

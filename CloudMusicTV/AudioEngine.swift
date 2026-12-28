@@ -238,8 +238,10 @@ final class AudioEngine: ObservableObject {
     @Published var shuffle = false
     @Published var repeatMode: RepeatMode = .all
     @Published var errorMessage: String?
-    /// 播放诊断日志，红字区直接展示，便于定位具体失败原因
+    /// 播放诊断日志（仅内部记录，界面不再展示）
     @Published var diagnosticLog: [String] = []
+    /// 遥控器媒体键按下时回调，用于唤醒播放页自动隐藏的控制 UI
+    var onRemoteInteraction: (() -> Void)?
     @Published var isLoading = false
     @Published var lyrics: [LyricLine] = []
     @Published var currentLyricIndex: Int = -1
@@ -280,16 +282,21 @@ final class AudioEngine: ObservableObject {
     /// 注册 Apple TV 遥控器 / 系统「正在播放」面板的媒体命令
     private func setupRemoteCommands() {
         let cc = MPRemoteCommandCenter.shared()
-        cc.playCommand.addTarget { [weak self] _ in self?.resume(); return .success }
-        cc.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
-        cc.togglePlayPauseCommand.addTarget { [weak self] _ in self?.toggle(); return .success }
-        cc.nextTrackCommand.addTarget { [weak self] _ in self?.next(); return .success }
-        cc.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); return .success }
+        cc.playCommand.addTarget { [weak self] _ in self?.resume(); self?.notifyRemoteInteraction(); return .success }
+        cc.pauseCommand.addTarget { [weak self] _ in self?.pause(); self?.notifyRemoteInteraction(); return .success }
+        cc.togglePlayPauseCommand.addTarget { [weak self] _ in self?.toggle(); self?.notifyRemoteInteraction(); return .success }
+        cc.nextTrackCommand.addTarget { [weak self] _ in self?.next(); self?.notifyRemoteInteraction(); return .success }
+        cc.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); self?.notifyRemoteInteraction(); return .success }
         cc.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             self?.seek(to: e.positionTime)
+            self?.notifyRemoteInteraction()
             return .success
         }
+    }
+
+    private func notifyRemoteInteraction() {
+        DispatchQueue.main.async { [weak self] in self?.onRemoteInteraction?() }
     }
 
     /// 同步系统「正在播放」信息：遥控器长按播放键弹出的面板、控制中心会显示当前歌曲与拖动进度
