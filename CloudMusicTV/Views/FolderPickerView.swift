@@ -17,7 +17,7 @@ struct FolderPickerView: View {
     var body: some View {
         ZStack {
             Theme.backgroundGradient.ignoresSafeArea()
-            RadialGradient(colors: [Theme.accentDeep.opacity(0.22), .clear],
+            RadialGradient(colors: [Theme.accent.opacity(0.10), .clear],
                            center: .topTrailing, startRadius: 20, endRadius: 700)
                 .ignoresSafeArea()
 
@@ -196,7 +196,7 @@ struct FolderPickerView: View {
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .contentShape(Rectangle())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(AMListRowButtonStyle())
 
                                         Button("添加") { addFolder(item) }
                                             .buttonStyle(TVPillButtonStyle())

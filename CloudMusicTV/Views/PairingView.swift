@@ -13,7 +13,7 @@ struct SettingsView: View {
     var body: some View {
         ZStack {
             Theme.backgroundGradient.ignoresSafeArea()
-            RadialGradient(colors: [Theme.accentDeep.opacity(0.18), .clear],
+            RadialGradient(colors: [Theme.accent.opacity(0.08), .clear],
                            center: .topLeading, startRadius: 20, endRadius: 700)
                 .ignoresSafeArea()
 

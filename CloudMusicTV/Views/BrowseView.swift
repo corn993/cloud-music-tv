@@ -55,10 +55,8 @@ struct BrowseView: View {
                                         Image(systemName: "chevron.right").foregroundColor(Theme.textSecondary)
                                     }
                                     .padding(16)
-                                    .background(Theme.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(AMListRowButtonStyle())
                             } else if item.isAudio {
                                 let track = Track.from(item, album: current?.name ?? "")
                                 TrackRow(

@@ -104,7 +104,7 @@ struct LibraryView: View {
     }
 }
 
-/// 紧凑单行歌名样式：聚焦时青蓝高亮，无封面与副标题
+/// 紧凑单行歌名样式：Apple Music 风格浅灰聚焦，当前歌曲 Music 红标识
 private struct LibraryRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var isCurrent = false
@@ -115,14 +115,15 @@ private struct LibraryRowButtonStyle: ButtonStyle {
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(isFocused ? Theme.accent.opacity(0.24)
-                          : (isCurrent ? Theme.accent.opacity(0.1) : Color.clear))
+                    .fill(isFocused ? Color.white.opacity(0.16)
+                          : (isCurrent ? Theme.accent.opacity(0.12) : Color.clear))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(isFocused ? Theme.accent : Color.clear, lineWidth: isFocused ? 1.5 : 0)
+                    .stroke(isFocused ? Color.white.opacity(0.28) : Color.clear,
+                            lineWidth: isFocused ? 1 : 0)
             )
-            .scaleEffect(isFocused ? 1.01 : 1.0)
+            .scaleEffect(isFocused ? 1.008 : 1.0)
     }
 }
 

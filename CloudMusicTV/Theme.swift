@@ -1,34 +1,36 @@
 import SwiftUI
 
-/// 全局配色：深空午夜蓝 + 青蓝主色 + 琥珀金点缀
+/// 全局 Apple Music (tvOS) 设计语言：
+/// 纯黑背景 + 系统深灰卡片 + Apple Music 标志红 + 白色焦点高亮（无彩色发光描边）
 enum Theme {
-    static let bgTop = Color(red: 0.043, green: 0.063, blue: 0.125)      // #0B1020
-    static let bgBottom = Color(red: 0.078, green: 0.110, blue: 0.200)   // #141C33
-    static let surface = Color(red: 0.098, green: 0.137, blue: 0.235)    // #19233C
-    static let surfaceLight = Color.white.opacity(0.075)
-    static let border = Color.white.opacity(0.12)
-    static let accent = Color(red: 0.298, green: 0.784, blue: 0.941)     // #4CC9F0
-    static let accentDeep = Color(red: 0.263, green: 0.380, blue: 0.933) // #4361EE
-    static let gold = Color(red: 0.957, green: 0.635, blue: 0.380)       // #F4A261
-    static let text = Color(red: 0.96, green: 0.97, blue: 1.0)
-    static let textSecondary = Color(red: 0.68, green: 0.75, blue: 0.87)
-    static let danger = Color(red: 1.0, green: 0.42, blue: 0.45)
+    static let bgTop = Color(red: 0.035, green: 0.035, blue: 0.043)        // #09090B
+    static let bgBottom = Color.black                                      // #000000
+    static let surface = Color(red: 0.110, green: 0.110, blue: 0.118)      // #1C1C1E
+    static let surfaceLight = Color.white.opacity(0.08)
+    static let surfaceElevated = Color(red: 0.173, green: 0.173, blue: 0.188) // #2C2C2E
+    static let border = Color.white.opacity(0.08)
+    static let accent = Color(red: 0.988, green: 0.235, blue: 0.267)       // #FC3C44 Apple Music Red
+    static let accentDeep = Color(red: 0.78, green: 0.09, blue: 0.18)      // #C7172E
+    static let gold = Color(red: 1.0, green: 0.62, blue: 0.20)             // #FF9F33 系统橙
+    static let text = Color.white
+    static let textSecondary = Color.white.opacity(0.6)
+    static let danger = Color(red: 1.0, green: 0.32, blue: 0.36)
 
     static var backgroundGradient: LinearGradient {
-        LinearGradient(colors: [bgTop, bgBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [bgTop, bgBottom], startPoint: .top, endPoint: .bottom)
     }
 
     static func card(_ focused: Bool = false) -> some View {
         RoundedRectangle(cornerRadius: 18)
-            .fill(focused ? surface.opacity(0.95) : surface.opacity(0.62))
+            .fill(focused ? surfaceElevated : surface.opacity(0.85))
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(focused ? accent : border, lineWidth: focused ? 2 : 1)
+                    .stroke(focused ? Color.white.opacity(0.35) : border, lineWidth: focused ? 1.5 : 1)
             )
     }
 }
 
-/// tvOS 胶囊按钮：聚焦时青蓝发光描边并轻微放大
+/// Apple Music tvOS 胶囊按钮：聚焦时白底黑字，主按钮常态 Music 红，无彩色发光
 struct TVPillButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var primary = false
@@ -36,24 +38,39 @@ struct TVPillButtonStyle: ButtonStyle {
     var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let tint = destructive ? Theme.danger : (primary ? Theme.accent : Theme.text)
         return configuration.label
             .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-            .foregroundColor(isFocused ? .white : tint)
+            .foregroundColor(isFocused ? Color.black : Color.white)
             .padding(.horizontal, compact ? 14 : 26)
             .padding(.vertical, compact ? 6 : 12)
             .background(
                 isFocused
-                    ? (destructive ? Theme.danger.opacity(0.75) : Theme.accent.opacity(0.55))
-                    : (primary ? Theme.accent.opacity(0.18) : Theme.surfaceLight),
+                    ? Color.white
+                    : (primary ? Theme.accent
+                       : (destructive ? Theme.danger.opacity(0.18) : Theme.surfaceElevated)),
                 in: Capsule()
             )
-            .overlay(
-                Capsule()
-                    .stroke(isFocused ? Theme.accent : (primary ? Theme.accent.opacity(0.45) : Theme.border),
-                            lineWidth: isFocused ? 2.5 : 1)
+            .scaleEffect(isFocused ? 1.04 : 1.0)
+            .shadow(color: isFocused ? Color.black.opacity(0.25) : .clear, radius: 8)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+    }
+}
+
+/// Apple Music 风格列表行按钮：聚焦时浅灰提亮，无彩色描边
+struct AMListRowButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(isFocused ? Color.white.opacity(0.16) : Theme.surface.opacity(0.65))
             )
-            .scaleEffect(isFocused ? 1.05 : 1.0)
-            .shadow(color: isFocused ? Theme.accent.opacity(0.45) : .clear, radius: 12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(isFocused ? Color.white.opacity(0.28) : Color.clear,
+                            lineWidth: isFocused ? 1 : 0)
+            )
+            .scaleEffect(isFocused ? 1.008 : 1.0)
     }
 }

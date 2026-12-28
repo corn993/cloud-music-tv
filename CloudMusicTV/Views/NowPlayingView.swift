@@ -430,7 +430,7 @@ private struct TVGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// tvOS 圆形媒体控制按钮：供 RootView 迷你播放器、TrackRow 等复用
+/// Apple Music 风格圆形媒体按钮：聚焦时白底黑图标，主按钮常态 Music 红
 struct TVCircleButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var primary = false
@@ -440,22 +440,17 @@ struct TVCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let size: CGFloat = compact ? 52 : 62
         return configuration.label
-            .foregroundColor(primary ? Color.white : (active ? Theme.accent : Theme.text))
+            .foregroundColor(isFocused ? Color.black
+                             : (active ? Theme.accent : (primary ? Color.white : Theme.text)))
             .frame(width: size, height: size)
             .background(
-                primary
-                    ? (isFocused ? Theme.accent : Theme.accentDeep.opacity(0.8))
-                    : (isFocused ? Theme.accent.opacity(0.35)
-                       : (active ? Theme.accent.opacity(0.16) : Theme.surface.opacity(0.7))),
+                isFocused ? Color.white
+                    : (primary ? Theme.accent
+                       : (active ? Theme.accent.opacity(0.18) : Theme.surfaceElevated)),
                 in: Circle()
             )
-            .overlay(
-                Circle()
-                    .stroke(isFocused ? Theme.accent
-                            : (active ? Theme.accent.opacity(0.65) : Theme.border),
-                            lineWidth: isFocused ? 2.5 : 1)
-            )
-            .scaleEffect(isFocused ? 1.08 : 1.0)
-            .shadow(color: isFocused ? Theme.accent.opacity(0.55) : .clear, radius: 14)
+            .scaleEffect(isFocused ? 1.06 : 1.0)
+            .shadow(color: isFocused ? Color.black.opacity(0.3) : .clear, radius: 8)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }

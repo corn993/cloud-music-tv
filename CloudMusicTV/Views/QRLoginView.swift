@@ -8,7 +8,7 @@ struct QRLoginView: View {
     var body: some View {
         ZStack {
             Theme.backgroundGradient.ignoresSafeArea()
-            RadialGradient(colors: [Theme.accentDeep.opacity(0.25), .clear],
+            RadialGradient(colors: [Theme.accent.opacity(0.10), .clear],
                            center: .topLeading, startRadius: 20, endRadius: 700)
                 .ignoresSafeArea()
 
