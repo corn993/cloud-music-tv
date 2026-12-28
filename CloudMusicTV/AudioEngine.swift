@@ -425,10 +425,6 @@ final class AudioEngine: ObservableObject {
         rateObservation = p.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
             DispatchQueue.main.async {
                 guard let self = self, self.player === player, self.playGeneration == gen else { return }
-                if player.timeControlStatus == .failed {
-                    self.isLoading = false
-                    self.isPlaying = false
-                }
                 let realPlaying = (player.timeControlStatus == .playing)
                 if self.isPlaying != realPlaying {
                     self.isPlaying = realPlaying
