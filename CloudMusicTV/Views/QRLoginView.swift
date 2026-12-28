@@ -14,7 +14,7 @@ struct QRLoginView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 32) {
-                Text("\(provider.title)扫码登录")
+                Text(provider == .baidu ? "百度网盘官方扫码授权" : "\(provider.title)扫码登录")
                     .font(.largeTitle.bold())
 
                 HStack(alignment: .center, spacing: 48) {
@@ -34,11 +34,25 @@ struct QRLoginView: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text("1. 打开手机上的 \(provider.appHint)")
-                        Text("2. 使用 App 内「扫一扫」扫描左侧二维码")
-                        Text("3. 在手机上点「确认登录」")
-                        Text("4. 电视会自动完成登录并进入音乐目录选择")
+                    VStack(alignment: .leading, spacing: 16) {
+                        if provider == .baidu {
+                            Text("1. 用手机「百度网盘 App」或「百度 App」扫描左侧二维码")
+                            Text("2. 或打开 openapi.baidu.com/device，输入下方授权码")
+                            if let code = login.userCode {
+                                Text(code)
+                                    .font(.system(size: 38, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.yellow)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 8)
+                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            Text("3. 在手机上点「允许授权」，电视自动进入音乐目录选择")
+                        } else {
+                            Text("1. 打开手机上的 \(provider.appHint)")
+                            Text("2. 使用 App 内「扫一扫」扫描左侧二维码")
+                            Text("3. 在手机上点「确认登录」")
+                            Text("4. 电视会自动完成登录并进入音乐目录选择")
+                        }
 
                         Divider().frame(width: 420)
 
@@ -48,7 +62,7 @@ struct QRLoginView: View {
                         }
                         .foregroundColor(statusColor)
                         .font(.headline)
-                        .frame(maxWidth: 440, alignment: .leading)
+                        .frame(maxWidth: 460, alignment: .leading)
 
                         HStack(spacing: 20) {
                             Button("重新生成二维码") {

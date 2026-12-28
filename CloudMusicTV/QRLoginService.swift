@@ -19,6 +19,8 @@ final class QRLoginService: ObservableObject {
     @Published private(set) var qrImage: UIImage?
     @Published private(set) var detail: String = ""
     @Published private(set) var provider: Provider = .baidu
+    /// 百度开放平台设备码授权的用户码（可在手机浏览器手动输入）
+    @Published private(set) var userCode: String?
 
     /// 登录成功并拿到有效凭据
     var onSuccess: ((Account) -> Void)?
@@ -38,7 +40,8 @@ final class QRLoginService: ObservableObject {
     }()
 
     private var pollTimer: Timer?
-    private var baiduSign: String = ""
+    private var baiduDeviceCode: String?
+    private var baiduInterval: TimeInterval = 5
     private var aliCK: String = ""
     private var aliT: String = ""
     private var isPolling = false
@@ -57,6 +60,7 @@ final class QRLoginService: ObservableObject {
         self.status = .requesting
         self.detail = "正在获取 \(provider.title) 登录二维码…"
         self.qrImage = nil
+        self.userCode = nil
         self.pollCount = 0
         let gen = generation
         Task { @MainActor in
@@ -79,6 +83,8 @@ final class QRLoginService: ObservableObject {
         stopPoll()
         status = .idle
         qrImage = nil
+        userCode = nil
+        baiduDeviceCode = nil
         detail = ""
     }
 
@@ -90,7 +96,7 @@ final class QRLoginService: ObservableObject {
 
     private func schedulePoll(gen: Int) {
         stopPoll()
-        let interval: TimeInterval = provider == .baidu ? 1.5 : 2.0
+        let interval: TimeInterval = provider == .baidu ? baiduInterval : 2.0
         pollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.pollOnce(gen: gen)
@@ -99,36 +105,19 @@ final class QRLoginService: ObservableObject {
 
     // MARK: - 二维码生成
 
+    /// 百度开放平台官方设备码模式（专为 TV 等弱输入设备设计，无需回调服务器）
     private func startBaidu(gen: Int) async throws {
-        let ms = Int(Date().timeIntervalSince1970 * 1000)
-        let url = URL(string: "https://passport.baidu.com/v2/api/getqrcode?lp=pc&qrloginfrom=pc&apiver=v3&tt=\(ms)&tpl=netdisk")!
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 15
-        req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
-        req.setValue("https://pan.baidu.com/", forHTTPHeaderField: "Referer")
-        let (data, _) = try await session.data(for: req)
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Self.intValue(obj["errno"]) == 0,
-              let sign = obj["sign"] as? String, !sign.isEmpty,
-              let img = obj["imgurl"] as? String, !img.isEmpty else {
-            throw LibraryError.badResponse("百度网盘二维码接口返回异常：\(String(data: data, encoding: .utf8) ?? "")")
-        }
-        let imgURL = img.hasPrefix("http") ? img : "https://" + img
-        var imgReq = URLRequest(url: URL(string: imgURL)!)
-        imgReq.timeoutInterval = 15
-        imgReq.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
-        imgReq.setValue("https://pan.baidu.com/", forHTTPHeaderField: "Referer")
-        let (imgData, imgResp) = try await session.data(for: imgReq)
-        guard let image = UIImage(data: imgData) else {
-            throw LibraryError.badResponse("百度网盘二维码图片下载失败（HTTP \((imgResp as? HTTPURLResponse)?.statusCode ?? -1)）")
-        }
-
+        let device = try await BaiduOpenPlatform.requestDeviceCode()
         guard gen == generation else { return }
-        baiduSign = sign
+        let image = await BaiduOpenPlatform.fetchQRImage(device: device)
+        guard gen == generation else { return }
+        baiduDeviceCode = device.deviceCode
+        baiduInterval = TimeInterval(max(4, device.interval))
+        userCode = device.userCode
         qrImage = image
         status = .waiting
         pollCount = 0
-        detail = "用「百度网盘 App」或「百度 App」扫一扫，并在手机上点「确认登录」"
+        detail = "用「百度网盘 App」或「百度 App」扫二维码，或在手机打开 openapi.baidu.com/device 输入授权码 \(device.userCode)"
         schedulePoll(gen: gen)
     }
 
@@ -195,114 +184,36 @@ final class QRLoginService: ObservableObject {
     }
 
     private func pollBaidu(gen: Int) async throws {
-        let ms = Int(Date().timeIntervalSince1970 * 1000)
-        let url = URL(string: "https://passport.baidu.com/channel/unicast?channel_id=\(baiduSign)&callback=&tpl=netdisk&apiver=v3&tt=\(ms)&_=\(ms)")!
-        var req = URLRequest(url: url)
-        // 短超时，避免长轮询挂起导致手机确认后迟迟不响应
-        req.timeoutInterval = 8
-        req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
-        req.setValue("https://pan.baidu.com/", forHTTPHeaderField: "Referer")
-        let (data, _) = try await session.data(for: req)
-        let text = String(data: data, encoding: .utf8) ?? ""
-        guard gen == generation else { return }
-
-        guard let brace = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), brace < end,
-              let obj = try? JSONSerialization.jsonObject(with: Data(text[brace...end].utf8)) as? [String: Any] else {
-            return // 长轮询未扫码时返回空属正常
-        }
-        let errno = Self.intValue(obj["errno"]) ?? 1
-        if errno != 0 { return }
-
-        var channel: [String: Any]?
-        if let s = obj["channel_v"] as? String, let d = s.data(using: .utf8) {
-            channel = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])
-        } else {
-            channel = obj["channel_v"] as? [String: Any]
-        }
-        guard let ch = channel else { return }
-        let st = Self.intValue(ch["status"]) ?? -1
-        let credential = (ch["v"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-        // 百度协议：status=1 已扫码待确认；status=0 + v 为确认登录返回的一次性 bduss；
-        // 若任何状态下都带回了足够长的 v，一律视为已确认，避免状态码差异导致卡住。
-        if credential.count >= 16 {
-            try await finishBaiduLogin(credential: credential, gen: gen)
-            return
-        }
-        if st == 1 {
-            status = .scanned
-            detail = "已扫码，请在手机上点「确认登录」"
-            return
-        }
-        if st == 2 || st == 3 {
-            markExpired(gen: gen, reason: "二维码已过期或被取消")
-            return
-        }
-    }
-
-    private func finishBaiduLogin(credential: String, gen: Int) async throws {
-        stopPoll()
-        status = .confirmed
-        detail = "百度网盘已确认登录，正在换取登录凭据…"
+        guard let code = baiduDeviceCode else { return }
         do {
-            let cookie = try await exchangeBaiduCookie(credential: credential)
+            guard let token = try await BaiduOpenPlatform.pollToken(deviceCode: code) else {
+                // authorization_pending / slow_down：用户尚未在手机完成授权，继续轮询
+                if let uc = userCode {
+                    status = .waiting
+                    detail = "等待手机扫码授权…授权码：\(uc)"
+                }
+                return
+            }
             guard gen == generation else { return }
-            let account = Account(provider: .baidu, refreshToken: cookie, accessToken: "", driveID: nil, updatedAt: Date())
+            stopPoll()
+            status = .confirmed
+            detail = "百度网盘授权成功，正在打开音乐目录…"
+            let account = Account(
+                provider: .baidu,
+                refreshToken: token.refreshToken,
+                accessToken: token.accessToken,
+                driveID: nil,
+                updatedAt: Date()
+            )
             TokenStore.shared.save(account)
             onSuccess?(account)
-        } catch {
-            guard gen == generation else { return }
-            let message = "百度已确认登录，但换取 BDUSS 失败：\(error.localizedDescription)"
-            status = .failed(message)
-            detail = message
-            onConfirmedWithoutCredentials?(.baidu, message)
-        }
-    }
-
-    /// 用一次性 bduss 换取正式 BDUSS / STOKEN Cookie
-    private func exchangeBaiduCookie(credential: String) async throws -> String {
-        var lastError = ""
-        for attempt in 0..<3 {
-            let ms = Int(Date().timeIntervalSince1970 * 1000) + attempt
-            let u = "https://pan.baidu.com/disk/main"
-            let q = "v=\(ms)&bduss=\(Self.encode(credential))&u=\(Self.encode(u))&loginVersion=v4&qrcode=1&tpl=netdisk&apiver=v3"
-            let url = URL(string: "https://passport.baidu.com/v3/login/main/qrbdusslogin?" + q)!
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 15
-            req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
-            req.setValue("https://pan.baidu.com/", forHTTPHeaderField: "Referer")
-            // 带上已有会话 Cookie（BAIDUID / PASSID / UBI），否则换取接口可能不下发 BDUSS
-            let stored = Self.formatCookies(sessionCookies(for: "baidu.com"))
-            if !stored.isEmpty { req.setValue(stored, forHTTPHeaderField: "Cookie") }
-
-            let (_, response) = try await session.data(for: req)
-            var cookies = (response as? HTTPURLResponse).map { Self.parseCookies(from: $0) } ?? [:]
-            // URLSession 自动写入的 Cookie 也一并合并
-            for (name, value) in sessionCookies(for: "baidu.com") {
-                if cookies[name] == nil || name == "BDUSS" || name == "STOKEN" {
-                    cookies[name] = value
-                }
-            }
-            let candidate = Self.formatCookies(cookies)
-            if let bduss = cookies["BDUSS"], bduss.count >= 32 {
-                if try await baiduCookieIsValid(candidate) {
-                    return await withSTOKEN(cookies: cookies, cookie: candidate)
-                }
-                lastError = "qrbdusslogin 返回的 BDUSS 校验未通过"
+        } catch let err as LibraryError {
+            if err.localizedDescription.contains("过期") {
+                markExpired(gen: gen, reason: "百度授权码已过期")
             } else {
-                lastError = "qrbdusslogin 未下发 BDUSS（仅拿到 \(cookies.keys.sorted().joined(separator: ","))）"
+                throw err
             }
         }
-
-        // 兜底：部分场景下 channel_v.v 已经是正式 BDUSS
-        let direct = "BDUSS=\(credential)"
-        if credential.count >= 100 {
-            let valid = (try? await baiduCookieIsValid(direct)) == true
-            if valid {
-                return await withSTOKEN(cookies: ["BDUSS": credential], cookie: direct)
-            }
-        }
-        throw LibraryError.badResponse(lastError)
     }
 
     private func sessionCookies(for domain: String) -> [String: String] {
