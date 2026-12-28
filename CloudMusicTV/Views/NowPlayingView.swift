@@ -295,7 +295,7 @@ private struct LyricsStage: View {
                             .foregroundColor(.white.opacity(0.75))
                             .lineLimit(1)
                     }
-                    .frame(minHeight: 600, maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 600)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 20) {
                         ForEach(Array(audio.lyrics.enumerated()), id: \.offset) { index, line in
