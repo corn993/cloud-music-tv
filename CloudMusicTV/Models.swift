@@ -33,6 +33,35 @@ struct Account: Codable, Identifiable {
     var id: String { provider.rawValue }
 }
 
+/// 用户手动添加的音乐目录（百度保存目录路径，阿里云盘保存 file_id）
+struct MusicFolder: Codable, Identifiable, Hashable {
+    let id: String
+    let provider: Provider
+    let name: String
+    /// 百度：完整目录路径，如「/我的资源/音乐」；阿里云盘：展示路径
+    let path: String
+    /// 百度：目录路径；阿里云盘：parent_file_id
+    let itemID: String
+
+    init(provider: Provider, name: String, path: String, itemID: String) {
+        self.provider = provider
+        self.name = name
+        self.path = path
+        self.itemID = itemID
+        self.id = "\(provider.rawValue):\(itemID)"
+    }
+
+    var cloudItem: CloudItem {
+        CloudItem(
+            id: itemID, name: name, isDir: true, size: 0,
+            provider: provider,
+            parentID: provider == .baidu ? itemID : "",
+            path: provider == .baidu ? itemID : path,
+            thumbnail: nil
+        )
+    }
+}
+
 struct CloudItem: Identifiable, Codable, Hashable {
     let id: String          // 百度 fs_id 或阿里云 file_id
     let name: String

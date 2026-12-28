@@ -50,6 +50,16 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showPlayer) {
             PlayerView().environmentObject(audio)
         }
+        .fullScreenCover(isPresented: $store.showFlow) {
+            if let flow = store.activeFlow {
+                switch flow {
+                case .login(let provider):
+                    QRLoginView(provider: provider).environmentObject(store)
+                case .folders(let provider):
+                    FolderPickerView(provider: provider).environmentObject(store)
+                }
+            }
+        }
     }
 
     func timeString(_ seconds: Double) -> String {

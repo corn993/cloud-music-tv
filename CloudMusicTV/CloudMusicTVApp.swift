@@ -25,20 +25,43 @@ final class LibraryStore: ObservableObject {
     @Published var status: String = ""
     @Published var isScanning = false
     @Published var errorMessage: String?
+    /// 统一的登录 / 音乐目录选择流程，避免全屏覆盖互相冲突
+    @Published var activeFlow: AppFlow?
+    @Published var showFlow = false
 
     var favoriteTracks: [Track] {
         TokenStore.shared.favoriteTracks
+    }
+
+    func musicFolders(for provider: Provider) -> [MusicFolder] {
+        TokenStore.shared.musicFolders(for: provider)
     }
 
     func refreshAccounts() {
         accounts = TokenStore.shared.accounts
     }
 
+    func openFlow(_ flow: AppFlow) {
+        activeFlow = flow
+        showFlow = true
+    }
+
+    func closeFlow() {
+        showFlow = false
+        activeFlow = nil
+    }
+
     func onLoggedIn(_ account: Account) {
         TokenStore.shared.save(account)
         refreshAccounts()
-        status = "\(account.provider.title) 登录成功，正在扫描歌曲…"
+        status = "\(account.provider.title) 登录成功，请选择音乐目录"
         errorMessage = nil
+        // 在同一全屏覆盖内切换为目录选择，保证扫码成功后必定进入下一步
+        activeFlow = .folders(account.provider)
+    }
+
+    func finishFolderSelection() {
+        closeFlow()
         scan()
     }
 
@@ -61,6 +84,18 @@ final class LibraryStore: ObservableObject {
             self.tracks = found
             self.isScanning = false
             self.status = found.isEmpty ? "未找到音频文件（支持 mp3 / m4a / flac / wav 等）" : "共 \(found.count) 首歌曲"
+        }
+    }
+}
+
+enum AppFlow: Identifiable {
+    case login(Provider)
+    case folders(Provider)
+
+    var id: String {
+        switch self {
+        case .login(let p): return "login-\(p.rawValue)"
+        case .folders(let p): return "folders-\(p.rawValue)"
         }
     }
 }

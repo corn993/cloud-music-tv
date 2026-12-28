@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var store: LibraryStore
-    @State private var loginProvider: Provider?
 
     var body: some View {
         ScrollView {
@@ -30,13 +29,21 @@ struct SettingsView: View {
                                 } else {
                                     Text("未登录").font(.caption).foregroundColor(.secondary)
                                 }
+                                let folders = store.musicFolders(for: provider)
+                                if !folders.isEmpty {
+                                    Text("音乐目录：\(folders.map { $0.name }.joined(separator: "、"))")
+                                        .font(.caption).foregroundColor(.accentColor).lineLimit(1)
+                                }
                             }
                             Spacer()
+                            if account != nil {
+                                Button("音乐目录") { store.openFlow(.folders(provider)) }
+                            }
                             if let acc = account {
                                 Button("断开") { store.disconnect(acc.provider) }
                             }
                             Button(account == nil ? "扫码登录" : "重新扫码") {
-                                loginProvider = provider
+                                store.openFlow(.login(provider))
                             }
                         }
                         .padding(20)
@@ -66,10 +73,6 @@ struct SettingsView: View {
                 Spacer(minLength: 20)
             }
             .padding(60)
-        }
-        .fullScreenCover(item: $loginProvider) { provider in
-            QRLoginView(provider: provider)
-                .environmentObject(store)
         }
     }
 }

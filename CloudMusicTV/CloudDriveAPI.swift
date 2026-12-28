@@ -261,12 +261,22 @@ final class CloudDriveAPI {
         for provider in Provider.allCases {
             do {
                 let valid = try await validAccount(for: provider)
-                let root = CloudItem(
-                    id: "root", name: valid.provider.title, isDir: true, size: 0,
-                    provider: valid.provider, parentID: "", path: valid.provider == .baidu ? "/" : "root",
-                    thumbnail: nil
-                )
-                try await walk(item: root, account: valid, depth: 0, album: "", into: &tracks, onProgress: onProgress)
+                let folders = TokenStore.shared.musicFolders(for: provider)
+                if folders.isEmpty {
+                    // 未添加音乐目录时，兜底扫描整个网盘
+                    let root = CloudItem(
+                        id: "root", name: valid.provider.title, isDir: true, size: 0,
+                        provider: valid.provider, parentID: "", path: valid.provider == .baidu ? "/" : "root",
+                        thumbnail: nil
+                    )
+                    try await walk(item: root, account: valid, depth: 0, album: "", into: &tracks, onProgress: onProgress)
+                } else {
+                    for folder in folders {
+                        onProgress?("正在扫描「\(folder.name)」…")
+                        try await walk(item: folder.cloudItem, account: valid, depth: 0,
+                                       album: folder.name, into: &tracks, onProgress: onProgress)
+                    }
+                }
             } catch {
                 onProgress?("\(provider.title)：\(error.localizedDescription)")
             }

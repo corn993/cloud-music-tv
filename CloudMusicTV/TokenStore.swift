@@ -54,10 +54,43 @@ final class TokenStore {
         _ = SecItemDelete(query as CFDictionary)
     }
 
+    // MARK: - 音乐目录（用户添加后只扫描这些目录）
+
+    private let foldersKey = "cloudmusictv.musicFolders"
+    private let defaults = UserDefaults.standard
+
+    var musicFolders: [MusicFolder] {
+        get {
+            guard let data = defaults.data(forKey: foldersKey) else { return [] }
+            return (try? JSONDecoder().decode([MusicFolder].self, from: data)) ?? []
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: foldersKey)
+            }
+        }
+    }
+
+    func musicFolders(for provider: Provider) -> [MusicFolder] {
+        musicFolders.filter { $0.provider == provider }
+    }
+
+    @discardableResult
+    func addMusicFolder(_ folder: MusicFolder) -> Bool {
+        var list = musicFolders
+        guard !list.contains(where: { $0.id == folder.id }) else { return false }
+        list.append(folder)
+        musicFolders = list
+        return true
+    }
+
+    func removeMusicFolder(_ folder: MusicFolder) {
+        musicFolders.removeAll { $0.id == folder.id }
+    }
+
     // MARK: - 收藏（完整曲目保存在本机 UserDefaults）
 
     private let favoritesKey = "cloudmusictv.favoriteTracks"
-    private let defaults = UserDefaults.standard
 
     var favoriteTracks: [Track] {
         get {

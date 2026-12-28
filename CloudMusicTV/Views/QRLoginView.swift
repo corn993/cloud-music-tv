@@ -3,7 +3,6 @@ import SwiftUI
 struct QRLoginView: View {
     let provider: Provider
     @EnvironmentObject var store: LibraryStore
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var login = QRLoginService()
 
     var body: some View {
@@ -39,7 +38,7 @@ struct QRLoginView: View {
                         Text("1. 打开手机上的 \(provider.appHint)")
                         Text("2. 使用 App 内「扫一扫」扫描左侧二维码")
                         Text("3. 在手机上点「确认登录」")
-                        Text("4. 电视会自动完成登录并开始扫描歌曲")
+                        Text("4. 电视会自动完成登录并进入音乐目录选择")
 
                         Divider().frame(width: 420)
 
@@ -56,7 +55,7 @@ struct QRLoginView: View {
                                 login.start(provider: provider)
                             }
                             Button("返回") {
-                                dismiss()
+                                store.closeFlow()
                             }
                         }
                         .padding(.top, 8)
@@ -69,7 +68,6 @@ struct QRLoginView: View {
         .onAppear {
             login.onSuccess = { account in
                 store.onLoggedIn(account)
-                dismiss()
             }
             login.start(provider: provider)
         }
