@@ -5,7 +5,7 @@ import CoreImage
 /// 百度网盘 / 阿里云盘官方二维码登录引擎。
 /// 全程直连网盘官方 passport 接口，不经过 OpenList 或任何自建服务器。
 final class QRLoginService: ObservableObject {
-    enum Status {
+    enum Status: Equatable {
         case idle
         case requesting
         case waiting
