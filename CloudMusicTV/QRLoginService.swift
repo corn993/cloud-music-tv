@@ -39,14 +39,14 @@ final class QRLoginService: ObservableObject {
         return URLSession(configuration: cfg)
     }()
 
-    private var pollTimer: Timer?
+    private var pollTask: Task<Void, Never>?
     private var baiduDeviceCode: String?
     private var baiduInterval: TimeInterval = 5
     private var aliCK: String = ""
     private var aliT: String = ""
-    private var isPolling = false
     private var generation = 0
     private var pollCount = 0
+    private var lastPollNote: String = ""
 
     private static let pcUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
@@ -89,17 +89,22 @@ final class QRLoginService: ObservableObject {
     }
 
     private func stopPoll() {
-        pollTimer?.invalidate()
-        pollTimer = nil
-        isPolling = false
+        pollTask?.cancel()
+        pollTask = nil
     }
 
+    /// 使用 Swift Concurrency 异步循环轮询，不依赖 RunLoop mode：
+    /// tvOS 上焦点引擎/滚动会让 Timer 的 .default mode 暂停，导致手机确认后电视不查状态。
     private func schedulePoll(gen: Int) {
         stopPoll()
-        let interval: TimeInterval = provider == .baidu ? baiduInterval : 2.0
-        pollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        pollTask = Task { @MainActor [weak self] in
             guard let self = self else { return }
-            self.pollOnce(gen: gen)
+            while gen == self.generation && !Task.isCancelled {
+                await self.pollOnce(gen: gen)
+                guard gen == self.generation && !Task.isCancelled else { return }
+                let interval: TimeInterval = self.provider == .baidu ? self.baiduInterval : 2.0
+                try? await Task.sleep(nanoseconds: UInt64(max(1, interval) * 1_000_000_000))
+            }
         }
     }
 
@@ -112,12 +117,12 @@ final class QRLoginService: ObservableObject {
         let image = await BaiduOpenPlatform.fetchQRImage(device: device)
         guard gen == generation else { return }
         baiduDeviceCode = device.deviceCode
-        baiduInterval = TimeInterval(max(4, device.interval))
+        baiduInterval = TimeInterval(max(6, device.interval + 1))
         userCode = device.userCode
         qrImage = image
         status = .waiting
         pollCount = 0
-        detail = "用「百度网盘 App」或「百度 App」扫二维码，或在手机打开 openapi.baidu.com/device 输入授权码 \(device.userCode)"
+        detail = "等待手机授权…授权码：\(device.userCode)（正在轮询授权状态）"
         schedulePoll(gen: gen)
     }
 
@@ -156,30 +161,37 @@ final class QRLoginService: ObservableObject {
 
     // MARK: - 轮询扫码状态（网络异常不中断，持续检查直到确认）
 
-    private func pollOnce(gen: Int) {
-        guard !isPolling, gen == generation else { return }
-        isPolling = true
+    private func pollOnce(gen: Int) async {
+        guard gen == generation else { return }
         pollCount += 1
-        Task { @MainActor in
-            defer { isPolling = false }
-            do {
-                switch provider {
-                case .baidu: try await pollBaidu(gen: gen)
-                case .aliyun: try await pollAliyun(gen: gen)
-                }
-            } catch let err as LibraryError {
-                // 明确的业务失败（如凭据换取失败）才停止并告知用户
-                if gen == self.generation {
-                    stopPoll()
-                    status = .failed(err.localizedDescription)
-                    detail = err.localizedDescription
-                }
-            } catch {
-                // 超时、连接重置、网络抖动：继续下一轮轮询，不中断扫码等待
-                if gen == self.generation && status != .scanned {
-                    detail = "正在等待 \(provider.title) 手机确认（网络重连中）…"
-                }
+        let count = pollCount
+        do {
+            switch provider {
+            case .baidu: try await pollBaidu(gen: gen)
+            case .aliyun: try await pollAliyun(gen: gen)
             }
+        } catch let err as LibraryError {
+            // 明确的业务失败（如凭据换取失败）才停止并告知用户
+            if gen == generation {
+                stopPoll()
+                status = .failed(err.localizedDescription)
+                detail = err.localizedDescription
+            }
+        } catch {
+            // 超时、连接重置、网络抖动：继续下一轮轮询，不中断扫码等待
+            if gen == generation && status != .scanned {
+                lastPollNote = "网络重连中"
+                updateWaitingDetail(count: count)
+            }
+        }
+    }
+
+    private func updateWaitingDetail(count: Int) {
+        let note = lastPollNote.isEmpty ? "正在轮询授权状态" : lastPollNote
+        if provider == .baidu, let uc = userCode {
+            detail = "等待手机授权…授权码：\(uc)（已检查 \(count) 次 · \(note)）"
+        } else {
+            detail = "等待 \(provider.title) 手机确认（已检查 \(count) 次 · \(note)）"
         }
     }
 
@@ -188,10 +200,9 @@ final class QRLoginService: ObservableObject {
         do {
             guard let token = try await BaiduOpenPlatform.pollToken(deviceCode: code) else {
                 // authorization_pending / slow_down：用户尚未在手机完成授权，继续轮询
-                if let uc = userCode {
-                    status = .waiting
-                    detail = "等待手机扫码授权…授权码：\(uc)"
-                }
+                status = .waiting
+                lastPollNote = "等待手机点允许授权"
+                updateWaitingDetail(count: pollCount)
                 return
             }
             guard gen == generation else { return }

@@ -33,10 +33,25 @@ enum BaiduOpenPlatform {
     struct Token: Decodable {
         let accessToken: String
         let refreshToken: String
+        let expiresIn: Int?
 
         enum CodingKeys: String, CodingKey {
             case accessToken = "access_token"
             case refreshToken = "refresh_token"
+            case expiresIn = "expires_in"
+        }
+
+        init(accessToken: String, refreshToken: String, expiresIn: Int? = nil) {
+            self.accessToken = accessToken
+            self.refreshToken = refreshToken
+            self.expiresIn = expiresIn
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            accessToken = (try? c.decode(String.self, forKey: .accessToken)) ?? ""
+            refreshToken = (try? c.decode(String.self, forKey: .refreshToken)) ?? ""
+            expiresIn = try? c.decode(Int.self, forKey: .expiresIn)
         }
     }
 
@@ -102,13 +117,18 @@ enum BaiduOpenPlatform {
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 20
         req.setValue(ua, forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        let raw = String(data: data, encoding: .utf8) ?? ""
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw LibraryError.badResponse("百度开放平台换取令牌响应异常")
+            throw LibraryError.badResponse("百度开放平台换取令牌响应异常（HTTP \(status)：\(raw.prefix(160))）")
         }
         if let error = obj["error"] as? String {
             switch error {
-            case "authorization_pending", "slow_down":
+            case "authorization_pending":
+                return nil
+            case "slow_down":
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 return nil
             case "expired_token":
                 throw LibraryError.badResponse("百度授权码已过期，请重新生成二维码")
@@ -119,8 +139,8 @@ enum BaiduOpenPlatform {
             }
         }
         guard let token = try? JSONDecoder().decode(Token.self, from: data),
-              !token.accessToken.isEmpty, !token.refreshToken.isEmpty else {
-            throw LibraryError.badResponse("百度开放平台未返回 access_token / refresh_token")
+              !token.accessToken.isEmpty else {
+            throw LibraryError.badResponse("百度开放平台未返回 access_token（HTTP \(status)：\(raw.prefix(160))）")
         }
         return token
     }

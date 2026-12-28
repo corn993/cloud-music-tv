@@ -17,7 +17,10 @@ final class CloudDriveAPI {
             if BaiduOpenPlatform.isLegacyCookieAccount(account) {
                 throw LibraryError.notLoggedIn(.baidu)
             }
-            // 开放平台 access_token 有效期 30 天，过期前用 refresh_token 刷新
+            // 开放平台 access_token 有效期 30 天；若无 refresh_token 但有 access_token，先直接使用
+            if account.refreshToken.isEmpty && !account.accessToken.isEmpty {
+                return account
+            }
             let token = try await BaiduOpenPlatform.refreshToken(account.refreshToken)
             return Account(
                 provider: .baidu,
@@ -69,8 +72,9 @@ final class CloudDriveAPI {
             TokenStore.shared.save(refreshed)
             return refreshed
         } catch {
-            // 百度网络短暂失败时沿用尚未过期的 access_token
-            if provider == .baidu && !BaiduOpenPlatform.isLegacyCookieAccount(saved) && !(error is LibraryError) {
+            // 百度刷新失败（网络抖动 / refresh_token 暂不可用）时先沿用尚未过期的 access_token，
+            // 由后续列目录接口真实校验 token 是否有效
+            if provider == .baidu && !BaiduOpenPlatform.isLegacyCookieAccount(saved) {
                 return saved
             }
             throw error
