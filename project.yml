@@ -1,0 +1,31 @@
+name: CloudMusicTV
+options:
+  bundleIdPrefix: com.cloudmusictv
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SDKROOT: appletvos
+    SUPPORTED_PLATFORMS: appletvos
+    TARGETED_DEVICE_FAMILY: "3"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_STYLE: Manual
+    CLANG_ENABLE_MODULES: YES
+    SWIFT_OPTIMIZATION_LEVEL: "-O"
+    TVOS_DEPLOYMENT_TARGET: "17.0"
+targets:
+  CloudMusicTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: CloudMusicTV
+    settings:
+      base:
+        PRODUCT_NAME: CloudMusicTV
+        PRODUCT_BUNDLE_IDENTIFIER: com.cloudmusictv.app
+        INFOPLIST_FILE: CloudMusicTV/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_BITCODE: NO

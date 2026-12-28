@@ -1,0 +1,47 @@
+name: Build CloudMusicTV IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned tvOS app
+        run: |
+          xcodebuild \
+            -project CloudMusicTV.xcodeproj \
+            -scheme CloudMusicTV \
+            -configuration Release \
+            -sdk appletvos \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p output/Payload
+          cp -R build/Build/Products/Release-appletvos/CloudMusicTV.app output/Payload/
+          cd output && zip -qry ../CloudMusicTV.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CloudMusicTV-IPA
+          path: CloudMusicTV.ipa
+          if-no-files-found: error
