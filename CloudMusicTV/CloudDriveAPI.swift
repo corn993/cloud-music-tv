@@ -5,6 +5,8 @@ final class CloudDriveAPI {
     static let shared = CloudDriveAPI()
     private let session = URLSession(configuration: .default)
     private static let pcUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    /// 百度开放平台要求下载 dlink 与调用 filemetas 时使用此 UA
+    private static let downloadUA = "pan.baidu.com"
 
     private init() {}
 
@@ -95,7 +97,11 @@ final class CloudDriveAPI {
                 let isdir = Self.intValue(f["isdir"]) == 1
                 let size = (f["size"] as? NSNumber)?.int64Value ?? 0
                 let fsid = "\(f["fs_id"] ?? fpath)"
-                let thumb = (f["thumbs"] as? [String: Any])?["url1"] as? String
+                let thumbs = f["thumbs"] as? [String: Any]
+                // 优先取最大尺寸缩略图 url3，保证专辑图清晰
+                let thumb = (thumbs?["url3"] as? String)
+                    ?? (thumbs?["url2"] as? String)
+                    ?? (thumbs?["url1"] as? String)
                 result.append(CloudItem(
                     id: fsid, name: name, isDir: isdir, size: size,
                     provider: .baidu, parentID: dir, path: fpath, thumbnail: thumb
@@ -108,33 +114,69 @@ final class CloudDriveAPI {
         return result
     }
 
-    // MARK: - 播放直链
+    // MARK: - 播放 / 歌词直链
 
-    func downloadURL(for item: CloudItem) async throws -> (url: URL, headers: [String: String]) {
-        let account = try await validAccount(for: item.provider)
-        // 开放平台官方直链：GET /rest/2.0/xpan/multimedia?method=filemetas&fsids=[fs_id]&dlink=1
-        // 播放 dlink 时 User-Agent 必须为 pan.baidu.com（百度开放平台硬性要求）
+    /// 取百度开放平台官方 dlink，并按要求拼接 access_token；下载时 UA 必须为 pan.baidu.com
+    private func fileDlink(fsID: String, account: Account) async throws -> URL {
         var comps = URLComponents(string: "https://pan.baidu.com/rest/2.0/xpan/multimedia")!
         comps.queryItems = [
             URLQueryItem(name: "method", value: "filemetas"),
             URLQueryItem(name: "access_token", value: account.accessToken),
-            URLQueryItem(name: "fsids", value: "[\(item.id)]"),
-            URLQueryItem(name: "dlink", value: "1")
+            URLQueryItem(name: "fsids", value: "[\(fsID)]"),
+            URLQueryItem(name: "thumb", value: "0"),
+            URLQueryItem(name: "dlink", value: "1"),
+            URLQueryItem(name: "extra", value: "0")
         ]
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 20
-        req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
+        req.setValue(Self.downloadUA, forHTTPHeaderField: "User-Agent")
         let (data, _) = try await session.data(for: req)
         let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if let errno = Self.intValue(obj["errno"]), errno != 0 {
             throw LibraryError.badResponse("百度开放平台获取直链 errno=\(errno) \(obj["errmsg"] ?? "")")
         }
         guard let list = obj["list"] as? [[String: Any]],
-              let dlink = list.first?["dlink"] as? String,
-              let url = URL(string: dlink) else {
+              let dlink = list.first?["dlink"] as? String, !dlink.isEmpty,
+              var urlComps = URLComponents(string: dlink) else {
             throw LibraryError.badResponse("百度开放平台未返回下载直链：\(String(data: data, encoding: .utf8) ?? "")")
         }
-        return (url, ["User-Agent": "pan.baidu.com"])
+        // 关键：dlink 必须带 access_token 才能下载，否则百度返回 403
+        var items = urlComps.queryItems ?? []
+        if !items.contains(where: { $0.name == "access_token" }) {
+            items.append(URLQueryItem(name: "access_token", value: account.accessToken))
+            urlComps.queryItems = items
+        }
+        guard let finalURL = urlComps.url else {
+            throw LibraryError.badResponse("下载直链构造失败")
+        }
+        return finalURL
+    }
+
+    func downloadURL(for item: CloudItem) async throws -> (url: URL, headers: [String: String]) {
+        let account = try await validAccount(for: item.provider)
+        let url = try await fileDlink(fsID: item.id, account: account)
+        return (url, [
+            "User-Agent": Self.downloadUA,
+            "Referer": "https://pan.baidu.com/"
+        ])
+    }
+
+    /// 下载同名 .lrc 歌词文本内容
+    func downloadLyric(fsID: String) async throws -> String {
+        let account = try await validAccount(for: .baidu)
+        let url = try await fileDlink(fsID: fsID, account: account)
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 20
+        req.setValue(Self.downloadUA, forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await session.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        guard status < 400 else {
+            throw LibraryError.badResponse("歌词下载 HTTP \(status)")
+        }
+        if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
+        // 兼容 GB18030 编码的老歌词文件
+        let gbEncoding = String.Encoding(rawValue: UInt(CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(0x69))))
+        return String(data: data, encoding: gbEncoding) ?? String(decoding: data, as: UTF8.self)
     }
 
     // MARK: - 全盘扫描歌曲
@@ -170,6 +212,15 @@ final class CloudDriveAPI {
                       into tracks: inout [Track], onProgress: ((String) -> Void)?) async throws {
         if depth > 6 || tracks.count >= 2000 { return }
         let entries = try await listDirectory(provider: item.provider, account: account, parent: item)
+
+        // 收集本目录 .lrc 歌词并建立与音频文件的对应关系
+        let lrcFiles = entries.filter { !$0.isDir && $0.lowercaseExtension == "lrc" }
+        var lrcByBase: [String: String] = [:]
+        for f in lrcFiles {
+            lrcByBase[Self.normalizeName((f.name as NSString).deletingPathExtension)] = f.id
+        }
+        let fallbackLRC = lrcFiles.count == 1 ? lrcFiles[0].id : nil
+
         var coverURL: String?
         for e in entries where !e.isDir && ["jpg", "jpeg", "png"].contains(e.lowercaseExtension) {
             let lower = e.name.lowercased()
@@ -183,7 +234,9 @@ final class CloudDriveAPI {
                 if e.name.hasPrefix(".") { continue }
                 try await walk(item: e, account: account, depth: depth + 1, album: e.name, into: &tracks, onProgress: onProgress)
             } else if e.isAudio {
-                var track = Track.from(e, album: album)
+                let base = (e.name as NSString).deletingPathExtension
+                let lyricID = lrcByBase[Self.normalizeName(base)] ?? fallbackLRC
+                var track = Track.from(e, album: album, lyricFSID: lyricID)
                 track.artworkURL = coverURL ?? e.thumbnail
                 tracks.append(track)
                 if tracks.count % 20 == 0 {
@@ -191,5 +244,14 @@ final class CloudDriveAPI {
                 }
             }
         }
+    }
+
+    /// 归一化曲名用于匹配 .lrc（忽略大小写、空白、常见序号前缀）
+    private static func normalizeName(_ raw: String) -> String {
+        var s = raw.lowercased()
+        while let first = s.first, first.isNumber || first.isWhitespace || first == "." || first == "-" || first == "_" {
+            s.removeFirst()
+        }
+        return s.components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
     }
 }

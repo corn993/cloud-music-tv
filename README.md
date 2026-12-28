@@ -12,9 +12,10 @@ Apple TV (CloudMusicTV-v0.x.ipa)
  │           oauth/2.0/token (device_token / refresh_token) → access_token
  │           pan.baidu.com/rest/2.0/xpan/file?method=list
  │           pan.baidu.com/rest/2.0/xpan/multimedia?method=filemetas&dlink=1
+ │           dlink 必须拼接 access_token，下载 UA 必须为 pan.baidu.com
  ├── 凭据只保存在 tvOS Keychain
- └── 播放：AVPlayer + AVAssetResourceLoaderDelegate
-           （为百度直链注入 pan.baidu.com UA）
+ └── 播放：AVPlayer + AVAssetResourceLoaderDelegate（注入 pan.baidu.com UA、正确处理 Range）
+           同目录同名 .lrc 歌词自动匹配并随播放进度滚动
 ```
 
 ## 编译 IPA（GitHub Actions）
@@ -48,7 +49,8 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 - 曲库 / 按目录浏览 / 搜索（搜索框需蓝牙键盘）/ 收藏
 - 播放 / 暂停 / 上一首 / 下一首 / ±15 秒快进退 / 单曲循环 / 列表循环 / 随机播放
 - 支持 mp3、m4a、aac、flac、wav、alac、ogg、opus 等 AVPlayer 可解码格式
-- 专辑封面（目录内 cover.jpg / album.png 或网盘缩略图）
+- 专辑封面（目录内 cover.jpg / album.png 或网盘大尺寸缩略图）+ 全屏播放页与滚动歌词
+- 歌词：自动匹配歌曲同目录同名 `.lrc`（忽略大小写/空白/序号前缀），支持点击歌词跳转、当前行高亮与渐变滚动
 
 ## 已知限制（务必了解）
 

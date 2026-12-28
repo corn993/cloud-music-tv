@@ -88,8 +88,10 @@ struct Track: Identifiable, Hashable, Codable {
     let provider: Provider
     let item: CloudItem
     var artworkURL: String?
+    /// 同目录同名 .lrc 歌词文件的 fs_id
+    var lyricFSID: String?
 
-    static func from(_ item: CloudItem, album: String = "") -> Track {
+    static func from(_ item: CloudItem, album: String = "", lyricFSID: String? = nil) -> Track {
         let base = (item.name as NSString).deletingPathExtension
         var artist = ""
         var title = base
@@ -107,9 +109,16 @@ struct Track: Identifiable, Hashable, Codable {
             size: item.size,
             provider: item.provider,
             item: item,
-            artworkURL: item.thumbnail
+            artworkURL: item.thumbnail,
+            lyricFSID: lyricFSID
         )
     }
+}
+
+struct LyricLine: Identifiable, Hashable {
+    let id = UUID()
+    let time: Double
+    let text: String
 }
 
 enum LibraryError: LocalizedError {
