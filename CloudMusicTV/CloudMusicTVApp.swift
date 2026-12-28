@@ -28,6 +28,8 @@ final class LibraryStore: ObservableObject {
     /// 统一的登录 / 音乐目录选择流程，避免全屏覆盖互相冲突
     @Published var activeFlow: AppFlow?
     @Published var showFlow = false
+    /// 进入目录页时携带的凭据诊断信息（手机已确认但换取凭据失败时显示）
+    @Published var folderPickerError: String?
 
     var favoriteTracks: [Track] {
         TokenStore.shared.favoriteTracks
@@ -49,6 +51,7 @@ final class LibraryStore: ObservableObject {
     func closeFlow() {
         showFlow = false
         activeFlow = nil
+        folderPickerError = nil
     }
 
     func onLoggedIn(_ account: Account) {
@@ -56,8 +59,18 @@ final class LibraryStore: ObservableObject {
         refreshAccounts()
         status = "\(account.provider.title) 登录成功，请选择音乐目录"
         errorMessage = nil
+        folderPickerError = nil
         // 在同一全屏覆盖内切换为目录选择，保证扫码成功后必定进入下一步
         activeFlow = .folders(account.provider)
+        showFlow = true
+    }
+
+    /// 手机已确认登录但换取凭据失败：仍切换到目录页，把具体原因显示出来，方便重试
+    func onConfirmedWithoutCredentials(_ provider: Provider, message: String) {
+        refreshAccounts()
+        status = "\(provider.title) 已确认登录，凭据待处理"
+        folderPickerError = message
+        activeFlow = .folders(provider)
         showFlow = true
     }
 

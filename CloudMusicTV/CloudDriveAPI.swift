@@ -50,11 +50,12 @@ final class CloudDriveAPI {
                 provider: .aliyun,
                 refreshToken: refresh,
                 accessToken: access,
-                driveID: account.driveID,
+                driveID: account.driveID ?? (obj["default_drive_id"] as? String),
                 updatedAt: Date()
             )
+            // drive_id 只用于列目录，失败不应阻断登录；真正列目录时可再重试获取
             if updated.driveID == nil {
-                updated.driveID = try await fetchDefaultDriveID(accessToken: access)
+                updated.driveID = try? await fetchDefaultDriveID(accessToken: access)
             }
             return updated
         }
@@ -93,25 +94,31 @@ final class CloudDriveAPI {
         return nil
     }
 
-    /// 网页端接口需要的 bdstoken，取不到时返回空串（多数接口可降级工作）
+    /// 网页端接口需要的 bdstoken：注意 gettemplatevariable 的 result 是字典而非数组
     private func baiduBdstoken(cookie: String) async -> String {
-        let encoded = "fields=%5B%22bdstoken%22%5D"
+        let encoded = "clienttype=0&app_id=250528&web=1&fields=%5B%22bdstoken%22%2C%22token%22%2C%22uk%22%5D"
         guard let url = URL(string: "https://pan.baidu.com/api/gettemplatevariable?\(encoded)") else { return "" }
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
         for (k, v) in baiduHeaders(cookie: cookie) { req.setValue(v, forHTTPHeaderField: k) }
         guard let (data, _) = try? await session.data(for: req),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Self.intValue(obj["errno"]) == 0,
-              let result = obj["result"] as? [[String: Any]],
-              let token = result.first?["bdstoken"] as? String else { return "" }
-        return token
+              Self.intValue(obj["errno"]) == 0 else { return "" }
+        if let dict = obj["result"] as? [String: Any], let token = dict["bdstoken"] as? String, !token.isEmpty {
+            return token
+        }
+        if let array = obj["result"] as? [[String: Any]], let token = array.first?["bdstoken"] as? String {
+            return token
+        }
+        return ""
     }
 
     private func aliRequest(url: String, accessToken: String, body: [String: Any]) throws -> URLRequest {
         var req = URLRequest(url: URL(string: url)!)
         req.httpMethod = "POST"
+        req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         req.setValue("https://www.alipan.com", forHTTPHeaderField: "Origin")
         req.setValue("https://www.alipan.com/", forHTTPHeaderField: "Referer")
@@ -187,7 +194,7 @@ final class CloudDriveAPI {
             for f in list {
                 let name = (f["server_filename"] as? String) ?? (f["name"] as? String) ?? ""
                 let fpath = f["path"] as? String ?? ""
-                let isdir = (f["isdir"] as? Int) == 1
+                let isdir = Self.intValue(f["isdir"]) == 1
                 let size = (f["size"] as? NSNumber)?.int64Value ?? 0
                 let fsid = "\(f["fs_id"] ?? fpath)"
                 let thumb = (f["thumbs"] as? [String: Any])?["url1"] as? String
@@ -246,11 +253,14 @@ final class CloudDriveAPI {
         let account = try await validAccount(for: item.provider)
         switch item.provider {
         case .baidu:
+            // 网页端直链接口使用 target=["完整路径"]，dlink 下载时必须带 pan.baidu.com UA 与登录 Cookie
             var comps = URLComponents(string: "https://pan.baidu.com/api/filemetas")!
+            let targetJSON = (try? JSONSerialization.data(withJSONObject: [item.path]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "[\(item.path)]"
             var queryItems = [
-                URLQueryItem(name: "fsids", value: "[\(item.id)]"),
+                URLQueryItem(name: "target", value: targetJSON),
                 URLQueryItem(name: "dlink", value: "1"),
-                URLQueryItem(name: "web", value: "1"),
+                URLQueryItem(name: "web", value: "5"),
                 URLQueryItem(name: "app_id", value: "250528")
             ]
             let bdstoken = await baiduBdstoken(cookie: account.refreshToken)
@@ -270,7 +280,7 @@ final class CloudDriveAPI {
             guard let list = obj["list"] as? [[String: Any]],
                   let dlink = list.first?["dlink"] as? String,
                   let url = URL(string: dlink) else {
-                throw LibraryError.badResponse("百度网盘未返回下载直链")
+                throw LibraryError.badResponse("百度网盘未返回下载直链：\(String(data: data, encoding: .utf8) ?? "")")
             }
             return (url, [
                 "User-Agent": "pan.baidu.com",

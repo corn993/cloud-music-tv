@@ -69,6 +69,9 @@ struct QRLoginView: View {
             login.onSuccess = { account in
                 store.onLoggedIn(account)
             }
+            login.onConfirmedWithoutCredentials = { provider, message in
+                store.onConfirmedWithoutCredentials(provider, message: message)
+            }
             login.start(provider: provider)
         }
         .onDisappear { login.cancel() }

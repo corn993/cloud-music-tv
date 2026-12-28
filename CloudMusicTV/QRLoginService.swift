@@ -20,10 +20,23 @@ final class QRLoginService: ObservableObject {
     @Published private(set) var detail: String = ""
     @Published private(set) var provider: Provider = .baidu
 
+    /// 登录成功并拿到有效凭据
     var onSuccess: ((Account) -> Void)?
+    /// 手机已确认，但换取凭据失败：仍进入目录页，由目录页展示具体错误并允许重新扫码
+    var onConfirmedWithoutCredentials: ((Provider, String) -> Void)?
 
-    /// 使用独立会话，避免历史 Cookie 污染本次扫码登录
-    private let session = URLSession(configuration: .ephemeral)
+    /// 使用独立 Cookie 存储的会话，保证 getqrcode → unicast → qrbdusslogin 共享 BAIDUID 等会话 Cookie
+    private let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        let jar = HTTPCookieStorage()
+        jar.cookieAcceptPolicy = .always
+        cfg.httpCookieStorage = jar
+        cfg.httpShouldSetCookies = true
+        cfg.httpCookieAcceptPolicy = .always
+        cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return URLSession(configuration: cfg)
+    }()
+
     private var pollTimer: Timer?
     private var baiduSign: String = ""
     private var aliCK: String = ""
@@ -114,6 +127,7 @@ final class QRLoginService: ObservableObject {
         baiduSign = sign
         qrImage = image
         status = .waiting
+        pollCount = 0
         detail = "用「百度网盘 App」或「百度 App」扫一扫，并在手机上点「确认登录」"
         schedulePoll(gen: gen)
     }
@@ -146,6 +160,7 @@ final class QRLoginService: ObservableObject {
         aliT = t
         qrImage = qr
         status = .waiting
+        pollCount = 0
         detail = "用「阿里云盘 App」扫一扫，并在手机上点「确认登录」"
         schedulePoll(gen: gen)
     }
@@ -181,7 +196,7 @@ final class QRLoginService: ObservableObject {
 
     private func pollBaidu(gen: Int) async throws {
         let ms = Int(Date().timeIntervalSince1970 * 1000)
-        let url = URL(string: "https://passport.baidu.com/channel/unicast?channel_id=\(baiduSign)&tpl=netdisk&apiver=v3&tt=\(ms)&_=\(ms)")!
+        let url = URL(string: "https://passport.baidu.com/channel/unicast?channel_id=\(baiduSign)&callback=&tpl=netdisk&apiver=v3&tt=\(ms)&_=\(ms)")!
         var req = URLRequest(url: url)
         // 短超时，避免长轮询挂起导致手机确认后迟迟不响应
         req.timeoutInterval = 8
@@ -193,11 +208,9 @@ final class QRLoginService: ObservableObject {
 
         guard let brace = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), brace < end,
               let obj = try? JSONSerialization.jsonObject(with: Data(text[brace...end].utf8)) as? [String: Any] else {
-            if text.isEmpty { return } // 长轮询未扫码时返回空属正常
-            return
+            return // 长轮询未扫码时返回空属正常
         }
         let errno = Self.intValue(obj["errno"]) ?? 1
-        // errno=1 表示未扫码；其它非 0 多为临时状态或过期，统一继续轮询，由 channel_v 判断过期
         if errno != 0 { return }
 
         var channel: [String: Any]?
@@ -210,21 +223,20 @@ final class QRLoginService: ObservableObject {
         let st = Self.intValue(ch["status"]) ?? -1
         let credential = (ch["v"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        if st == 1 {
-            if !credential.isEmpty {
-                try await finishBaiduLogin(credential: credential, gen: gen)
-            } else {
-                status = .scanned
-                detail = "已扫码，请在手机上点「确认登录」"
-            }
+        // 百度协议：status=1 已扫码待确认；status=0 + v 为确认登录返回的一次性 bduss；
+        // 若任何状态下都带回了足够长的 v，一律视为已确认，避免状态码差异导致卡住。
+        if credential.count >= 16 {
+            try await finishBaiduLogin(credential: credential, gen: gen)
             return
         }
-        if st == 2 {
+        if st == 1 {
+            status = .scanned
+            detail = "已扫码，请在手机上点「确认登录」"
+            return
+        }
+        if st == 2 || st == 3 {
             markExpired(gen: gen, reason: "二维码已过期或被取消")
             return
-        }
-        if st == 0, !credential.isEmpty {
-            try await finishBaiduLogin(credential: credential, gen: gen)
         }
     }
 
@@ -232,17 +244,25 @@ final class QRLoginService: ObservableObject {
         stopPoll()
         status = .confirmed
         detail = "百度网盘已确认登录，正在换取登录凭据…"
-        let cookie = try await exchangeBaiduCookie(credential: credential)
-        guard gen == generation else { return }
-        let account = Account(provider: .baidu, refreshToken: cookie, accessToken: "", driveID: nil, updatedAt: Date())
-        TokenStore.shared.save(account)
-        onSuccess?(account)
+        do {
+            let cookie = try await exchangeBaiduCookie(credential: credential)
+            guard gen == generation else { return }
+            let account = Account(provider: .baidu, refreshToken: cookie, accessToken: "", driveID: nil, updatedAt: Date())
+            TokenStore.shared.save(account)
+            onSuccess?(account)
+        } catch {
+            guard gen == generation else { return }
+            let message = "百度已确认登录，但换取 BDUSS 失败：\(error.localizedDescription)"
+            status = .failed(message)
+            detail = message
+            onConfirmedWithoutCredentials?(.baidu, message)
+        }
     }
 
-    /// 用临时 bdussd 换取正式 BDUSS / STOKEN Cookie；若换取接口异常则直接用临时值校验兜底
+    /// 用一次性 bduss 换取正式 BDUSS / STOKEN Cookie
     private func exchangeBaiduCookie(credential: String) async throws -> String {
         var lastError = ""
-        for attempt in 0..<2 {
+        for attempt in 0..<3 {
             let ms = Int(Date().timeIntervalSince1970 * 1000) + attempt
             let u = "https://pan.baidu.com/disk/main"
             let q = "v=\(ms)&bduss=\(Self.encode(credential))&u=\(Self.encode(u))&loginVersion=v4&qrcode=1&tpl=netdisk&apiver=v3"
@@ -251,37 +271,49 @@ final class QRLoginService: ObservableObject {
             req.timeoutInterval = 15
             req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
             req.setValue("https://pan.baidu.com/", forHTTPHeaderField: "Referer")
+            // 带上已有会话 Cookie（BAIDUID / PASSID / UBI），否则换取接口可能不下发 BDUSS
+            let stored = Self.formatCookies(sessionCookies(for: "baidu.com"))
+            if !stored.isEmpty { req.setValue(stored, forHTTPHeaderField: "Cookie") }
+
             let (_, response) = try await session.data(for: req)
             var cookies = (response as? HTTPURLResponse).map { Self.parseCookies(from: $0) } ?? [:]
-            if let stored = session.configuration.httpCookieStorage?.cookies {
-                for c in stored where c.domain.hasSuffix("baidu.com") {
-                    if cookies[c.name] == nil || c.name == "BDUSS" || c.name == "STOKEN" {
-                        cookies[c.name] = c.value
-                    }
+            // URLSession 自动写入的 Cookie 也一并合并
+            for c in sessionCookies(for: "baidu.com") {
+                if cookies[c.name] == nil || c.name == "BDUSS" || c.name == "STOKEN" {
+                    cookies[c.name] = c.value
                 }
             }
             let candidate = Self.formatCookies(cookies)
-            if cookies["BDUSS"]?.isEmpty == false {
-                let valid = (try? await baiduCookieIsValid(candidate)) == true
-                if valid { return await withSTOKEN(cookies: cookies, cookie: candidate) }
+            if let bduss = cookies["BDUSS"], bduss.count >= 32 {
+                if try await baiduCookieIsValid(candidate) {
+                    return await withSTOKEN(cookies: cookies, cookie: candidate)
+                }
                 lastError = "qrbdusslogin 返回的 BDUSS 校验未通过"
             } else {
-                lastError = "qrbdusslogin 未下发 BDUSS"
+                lastError = "qrbdusslogin 未下发 BDUSS（仅拿到 \(cookies.keys.sorted().joined(separator: ","))）"
             }
         }
 
         // 兜底：部分场景下 channel_v.v 已经是正式 BDUSS
         let direct = "BDUSS=\(credential)"
-        let directValid = (try? await baiduCookieIsValid(direct)) == true
-        if directValid {
-            let directCookies = ["BDUSS": credential]
-            return await withSTOKEN(cookies: directCookies, cookie: direct)
+        if credential.count >= 100 && (try? await baiduCookieIsValid(direct)) == true {
+            return await withSTOKEN(cookies: ["BDUSS": credential], cookie: direct)
         }
-        throw LibraryError.badResponse("百度已确认登录，但未取得有效登录凭据（\(lastError)），请重新扫码")
+        throw LibraryError.badResponse(lastError)
+    }
+
+    private func sessionCookies(for domain: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for cookie in session.configuration.httpCookieStorage?.cookies ?? [] {
+            if cookie.domain.hasSuffix(domain) || domain.hasSuffix(cookie.domain) {
+                result[cookie.name] = cookie.value
+            }
+        }
+        return result
     }
 
     private func baiduCookieIsValid(_ cookie: String) async throws -> Bool {
-        // 注意：/api/user/getinfo 会返回 errno=2(params error)，不能用；网页端登录态以 loginStatus 为准
+        // /api/user/getinfo 会返回 errno=2(params error)，网页端登录态以 loginStatus 为准
         let url = URL(string: "https://pan.baidu.com/api/loginStatus?clienttype=0&app_id=250528&web=1")!
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
@@ -289,8 +321,11 @@ final class QRLoginService: ObservableObject {
         req.setValue("https://pan.baidu.com/disk/main", forHTTPHeaderField: "Referer")
         req.setValue(cookie, forHTTPHeaderField: "Cookie")
         let (data, _) = try await session.data(for: req)
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return Self.intValue(obj["errno"]) == 0
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              Self.intValue(obj["errno"]) == 0 else { return false }
+        if let islogin = obj["islogin"] as? String { return islogin == "1" }
+        if let status = obj["status"] as? String { return status == "1" }
+        return true
     }
 
     private func withSTOKEN(cookies: [String: String], cookie: String) async -> String {
@@ -339,17 +374,31 @@ final class QRLoginService: ObservableObject {
         }
         if st == "CONFIRMED" {
             stopPoll()
-            guard let bizExt = item["bizExt"] as? String,
-                  let refresh = Self.extractAliRefreshToken(from: bizExt), !refresh.isEmpty else {
-                throw LibraryError.badResponse("阿里云盘已确认登录，但未解析到 Refresh Token，请重新扫码")
-            }
             status = .confirmed
+            guard let info = Self.extractAliLoginInfo(from: item["bizExt"]),
+                  let refresh = info.refreshToken, !refresh.isEmpty else {
+                let message = "阿里云盘已确认登录，但未解析到 Refresh Token（bizExt=\(String(describing: item["bizExt"]).prefix(120))）"
+                onConfirmedWithoutCredentials?(.aliyun, message)
+                return
+            }
             detail = "阿里云盘登录成功，正在换取访问令牌…"
-            var account = Account(provider: .aliyun, refreshToken: refresh, accessToken: "", driveID: nil, updatedAt: Date())
-            do {
-                account = try await CloudDriveAPI.shared.refresh(account: account)
-            } catch {
-                throw LibraryError.badResponse("阿里云盘已确认登录，但换取访问令牌失败：\(error.localizedDescription)")
+            var account = Account(
+                provider: .aliyun,
+                refreshToken: refresh,
+                accessToken: info.accessToken ?? "",
+                driveID: info.defaultDriveID,
+                updatedAt: Date()
+            )
+            // 若 bizExt 已带 accessToken / defaultDriveId，无需再请求 token 接口，直接进入目录选择
+            if account.accessToken.isEmpty {
+                do {
+                    account = try await CloudDriveAPI.shared.refresh(account: account)
+                } catch {
+                    // 即使换取访问令牌失败，也先保存 refreshToken 并进入目录页，由目录页展示明确原因
+                    TokenStore.shared.save(account)
+                    onSuccess?(account)
+                    return
+                }
             }
             guard gen == generation else { return }
             TokenStore.shared.save(account)
@@ -421,46 +470,108 @@ final class QRLoginService: ObservableObject {
         return "阿里云盘二维码接口：\(msg)"
     }
 
-    static func extractAliRefreshToken(from raw: String) -> String? {
-        var objects: [[String: Any]] = []
-        if let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
-            objects.append(obj)
+    /// 兼容 bizExt 为字典 / JSON 字符串 / 标准或 URL-safe Base64 等多种形式
+    static func extractAliLoginInfo(from raw: Any?) -> (refreshToken: String?, accessToken: String?, defaultDriveID: String?)? {
+        guard let raw = raw else { return nil }
+        var dictionaries: [[String: Any]] = []
+        if let dict = raw as? [String: Any] {
+            dictionaries.append(dict)
+        } else if let text = raw as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let dict = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8)) as? [String: Any] {
+                dictionaries.append(dict)
+            }
+            let candidates = [
+                Data(base64Encoded: trimmed),
+                Data(base64Encoded: trimmed.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")),
+                Data(base64Encoded: trimmed + String(repeating: "=", count: (4 - trimmed.count % 4) % 4))
+            ].compactMap { $0 }
+            for data in candidates {
+                if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    dictionaries.append(dict)
+                }
+            }
         }
-        if let data = Data(base64Encoded: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            objects.append(obj)
-        }
-        for obj in objects {
-            if let found = findRefreshToken(in: obj) { return found }
+        for obj in dictionaries {
+            if let found = findLoginInfo(in: obj) { return found }
         }
         return nil
     }
 
-    private static func findRefreshToken(in obj: [String: Any], depth: Int = 0) -> String? {
-        if depth > 5 { return nil }
-        for key in ["refreshToken", "refresh_token"] {
-            if let rt = obj[key] as? String, rt.count >= 16 { return rt }
+    private static func findLoginInfo(in obj: [String: Any], depth: Int = 0) -> (refreshToken: String?, accessToken: String?, defaultDriveID: String?)? {
+        if depth > 6 { return nil }
+        let rt = obj["refreshToken"] as? String ?? obj["refresh_token"] as? String
+        if let rt = rt, rt.count >= 16 {
+            let drive = obj["defaultDriveId"] as? String
+                ?? obj["default_drive_id"] as? String
+                ?? obj["driveId"] as? String
+            return (rt, obj["accessToken"] as? String ?? obj["access_token"] as? String, drive)
         }
         for value in obj.values {
-            if let sub = value as? [String: Any], let found = findRefreshToken(in: sub, depth: depth + 1) {
+            if let sub = value as? [String: Any], let found = findLoginInfo(in: sub, depth: depth + 1) {
                 return found
             }
             if let jsonText = value as? String, jsonText.hasPrefix("{"),
                let sub = try? JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [String: Any],
-               let found = findRefreshToken(in: sub, depth: depth + 1) {
+               let found = findLoginInfo(in: sub, depth: depth + 1) {
                 return found
             }
         }
         return nil
     }
 
-    private static func parseCookies(from response: HTTPURLResponse) -> [String: String] {
-        let fields = response.allHeaderFields as? [String: String] ?? [:]
+    /// 手动解析 Set-Cookie：URLSession 会把多个 Set-Cookie 合并为逗号分隔的单个字符串，
+    /// HTTPCookie.cookies(withResponseHeaderFields:) 在这种场景下只能解析出第一个 Cookie（BDUSS 丢失）。
+    static func parseCookies(from response: HTTPURLResponse) -> [String: String] {
+        var rawLines: [String] = []
+        for (key, value) in response.allHeaderFields {
+            guard let k = key as? String, k.lowercased() == "set-cookie" else { continue }
+            if let list = value as? [String] {
+                rawLines.append(contentsOf: list)
+            } else if let text = value as? String {
+                rawLines.append(contentsOf: splitSetCookieHeader(text))
+            }
+        }
         var result: [String: String] = [:]
-        for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: response.url ?? URL(string: "https://pan.baidu.com")!) {
-            result[cookie.name] = cookie.value
+        for line in rawLines {
+            let parts = line.components(separatedBy: ";")
+            guard let first = parts.first else { continue }
+            let kv = first.components(separatedBy: "=")
+            guard kv.count >= 2 else { continue }
+            let name = kv[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = kv.dropFirst().joined(separator: "=").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty && !value.isEmpty {
+                result[name] = value
+            }
         }
         return result
+    }
+
+    /// 仅在逗号后面紧跟「cookie名=」时才切分，避免把 Expires=Wed, 28 Dec 2026 切断
+    private static func splitSetCookieHeader(_ header: String) -> [String] {
+        let nameChars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~")
+        var pieces: [String] = []
+        var current = ""
+        let chars = Array(header)
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "," {
+                var j = i + 1
+                while j < chars.count && (chars[j] == " " || chars[j] == "\t") { j += 1 }
+                let start = j
+                while j < chars.count, let scalar = chars[j].unicodeScalars.first, nameChars.contains(scalar) { j += 1 }
+                if j > start && j < chars.count && chars[j] == "=" {
+                    pieces.append(current)
+                    current = ""
+                    i = start
+                    continue
+                }
+            }
+            current.append(chars[i])
+            i += 1
+        }
+        if !current.isEmpty { pieces.append(current) }
+        return pieces
     }
 
     private static func formatCookies(_ cookies: [String: String]) -> String {

@@ -35,6 +35,9 @@ struct FolderPickerView: View {
                             .foregroundColor(.secondary)
                     }
                     Spacer()
+                    Button("重新扫码") {
+                        store.openFlow(.login(provider))
+                    }
                     Button("完成并开始扫描") {
                         store.finishFolderSelection()
                     }
@@ -86,6 +89,14 @@ struct FolderPickerView: View {
                 }
                 .padding(14)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+
+                if let credErr = store.folderPickerError {
+                    HStack(spacing: 16) {
+                        Text("登录凭据提示：\(credErr)").foregroundColor(.orange).font(.caption)
+                        Spacer()
+                        Button("重新扫码") { store.openFlow(.login(provider)) }
+                    }
+                }
 
                 if let err = errorMessage {
                     HStack(spacing: 16) {
@@ -191,6 +202,7 @@ struct FolderPickerView: View {
                 items = list.filter { $0.isDir }.sorted {
                     $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
                 }
+                if store.folderPickerError != nil { store.folderPickerError = nil }
             } catch {
                 errorMessage = error.localizedDescription
             }
