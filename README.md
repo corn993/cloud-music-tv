@@ -15,7 +15,7 @@ Apple TV (CloudMusicTV-v0.x.ipa)
  │           dlink 必须拼接 access_token，下载 UA 必须为 pan.baidu.com
  ├── 凭据只保存在 tvOS Keychain
  └── 播放：AVPlayer + AVAssetResourceLoaderDelegate（注入 pan.baidu.com UA、正确设置 UTI/Range）
-           独立全屏播放页：专辑图 + 滚动歌词 + 红字播放诊断（可一键复制）
+           独立全屏播放页：专辑图 + 滚动歌词 + 红字播放诊断
            同目录同名 .lrc 歌词自动匹配并随播放进度滚动
 ```
 
@@ -52,7 +52,7 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 - 支持 mp3、m4a、aac、flac、wav、alac、ogg、opus 等 AVPlayer 可解码格式
 - 专辑封面（目录内 cover.jpg / album.png 或网盘大尺寸缩略图）+ 独立全屏播放页（点歌自动进入）与滚动歌词
 - 歌词：自动匹配歌曲同目录同名 `.lrc`（忽略大小写/空白/序号前缀），支持点击歌词跳转、当前行高亮与渐变滚动
-- 播放诊断：出错时播放页自动显示红字详细日志（HTTP 状态码、errno、UTI、AVError code 等），支持「复制诊断」与「重试播放」
+- 播放诊断：出错时播放页自动显示红字详细日志（HTTP 状态码、errno、UTI、AVError code 等），支持「重试播放」，可直接截图发我定位
 
 ## 已知限制（务必了解）
 

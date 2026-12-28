@@ -1,12 +1,10 @@
 import SwiftUI
-import UIKit
 
 /// 独立全屏播放页：专辑封面、滚动歌词、可视化红字播放诊断
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @Environment(\.dismiss) private var dismiss
     @State private var showDiagnostics = false
-    @State private var copied = false
 
     private var track: Track? { audio.current }
     private var hasError: Bool { audio.errorMessage != nil }
@@ -295,16 +293,6 @@ struct NowPlayingView: View {
                     .font(.headline)
                     .foregroundColor(.red)
                 Spacer()
-                Button {
-                    UIPasteboard.general.string = fullDiagnosticText
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
-                } label: {
-                    Text(copied ? "已复制" : "复制诊断")
-                        .font(.caption.bold())
-                }
-                .buttonStyle(TVPillButtonStyle())
-
                 Button { audio.retry() } label: {
                     Label("重试播放", systemImage: "arrow.clockwise")
                         .font(.caption.bold())
@@ -347,19 +335,18 @@ struct NowPlayingView: View {
                                 .foregroundColor(.red.opacity(0.92))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if hasError {
+                            Text("请截图本页红字诊断发给我，便于定位具体原因")
+                                .font(.caption)
+                                .foregroundColor(.red.opacity(0.75))
+                                .padding(.top, 8)
+                        }
                     }
                     .padding(28)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
-    }
-
-    private var fullDiagnosticText: String {
-        var lines = ["CloudMusicTV \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") 播放诊断"]
-        if let err = audio.errorMessage { lines.append("播放失败：\(err)") }
-        lines.append(contentsOf: audio.diagnosticLog)
-        return lines.joined(separator: "\n")
     }
 
     private var placeholderArt: some View {
