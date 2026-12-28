@@ -44,14 +44,17 @@ struct NowPlayingView: View {
                     .opacity(0.5)
             } else if let urlString = track?.artworkURL, let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        Image(uiImage: image)
-                            .resizable()
+                    if let image = phase.image {
+                        image.resizable()
                             .scaledToFill()
                             .blur(radius: 120)
                             .opacity(0.5)
+                    } else {
+                        EmptyView()
                     }
                 }
+            } else {
+                EmptyView()
             }
         }
     }
@@ -164,7 +167,7 @@ struct NowPlayingView: View {
                 diagnosticPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if hasLyrics {
-                LyricsCard(audio: audio)
+                LyricsCard()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 20) {
