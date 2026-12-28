@@ -47,8 +47,11 @@ struct RootView: View {
                 .buttonStyle(.plain)
             }
         }
+        .onChange(of: audio.current?.id) { _, newID in
+            if newID != nil { showPlayer = true }
+        }
         .fullScreenCover(isPresented: $showPlayer) {
-            PlayerView().environmentObject(audio)
+            NowPlayingView().environmentObject(audio)
         }
         .fullScreenCover(isPresented: $store.showFlow) {
             // 用稳定的容器视图承载流程：SwiftUI 不会在 cover 已呈现时替换根视图类型，

@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import UniformTypeIdentifiers
 
 enum RepeatMode: String, CaseIterable {
     case off, all, one
@@ -13,27 +14,61 @@ enum RepeatMode: String, CaseIterable {
     }
 }
 
+/// 把扩展名映射为 AVFoundation 要求的 UTI（不是 MIME）
+enum AudioUTI {
+    static func forExtension(_ ext: String) -> String {
+        switch ext.lowercased() {
+        case "mp3": return "public.mp3"
+        case "m4a", "m4b", "aac": return "com.apple.mpeg4.audio.mp4a"
+        case "flac": return "org.xiph.flac"
+        case "wav": return "com.microsoft.waveform-audio"
+        case "aiff", "aif": return "public.aiff-audio"
+        case "ogg": return "org.xiph.ogg-audio"
+        case "opus": return "org.xiph.opus"
+        case "mp2": return "public.mpeg-2-audio"
+        default: return "public.audio"
+        }
+    }
+}
+
 /// AVPlayer 无法直接给请求加 User-Agent，而百度网盘 dlink 要求 pan.baidu.com UA。
 /// 通过自定义 scheme + AVAssetResourceLoaderDelegate 转发真实请求并注入请求头。
 final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     private let realURL: URL
     private let headers: [String: String]
+    private let uti: String
+    private let expectedLength: Int64
+    private let onDiagnostic: (String) -> Void
     private let session = URLSession(configuration: .default)
     private var tasks: [AVAssetResourceLoadingRequest: URLSessionDataTask] = [:]
+    private var reportedInfo = false
 
-    init(realURL: URL, headers: [String: String]) {
+    init(realURL: URL, headers: [String: String], uti: String, expectedLength: Int64,
+         onDiagnostic: @escaping (String) -> Void) {
         self.realURL = realURL
         self.headers = headers
+        self.uti = uti
+        self.expectedLength = expectedLength
+        self.onDiagnostic = onDiagnostic
         super.init()
     }
 
-    static func makeAsset(realURL: URL, headers: [String: String]) -> (AVURLAsset, StreamingResourceLoader) {
-        let loader = StreamingResourceLoader(realURL: realURL, headers: headers)
+    static func makeAsset(realURL: URL, headers: [String: String], uti: String,
+                          expectedLength: Int64,
+                          onDiagnostic: @escaping (String) -> Void) -> (AVURLAsset, StreamingResourceLoader) {
+        let loader = StreamingResourceLoader(
+            realURL: realURL, headers: headers, uti: uti,
+            expectedLength: expectedLength, onDiagnostic: onDiagnostic
+        )
         var comps = URLComponents(string: "cloudmusictv://stream")!
         comps.queryItems = [URLQueryItem(name: "u", value: realURL.absoluteString)]
         let asset = AVURLAsset(url: comps.url!)
         asset.resourceLoader.setDelegate(loader, queue: DispatchQueue.main)
         return (asset, loader)
+    }
+
+    private func diag(_ text: String) {
+        DispatchQueue.main.async { self.onDiagnostic(text) }
     }
 
     func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
@@ -47,42 +82,80 @@ final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         let requested: Int = dr?.requestedLength ?? 0
         // 限制单次 Range 长度，避免超长 Range 被百度拒绝
         let chunk: Int64 = (requested > 0)
-            ? min(Int64(requested), Int64(8 * 1024 * 1024))
+            ? min(Int64(requested), Int64(4 * 1024 * 1024))
             : Int64(2 * 1024 * 1024)
         if let dr = dr, (dr.requestsAllDataToEndOfResource || requested > 0) {
             req.setValue("bytes=\(start)-\(start + chunk - 1)", forHTTPHeaderField: "Range")
         }
+        diag("流请求 offset=\(start) length=\(requested) chunk=\(chunk)")
 
         let task = session.dataTask(with: req) { [weak self] data, response, error in
             guard let self = self else { return }
             defer { self.tasks.removeValue(forKey: loadingRequest) }
             if let error = error {
+                let ns = error as NSError
+                self.diag("流请求网络失败：\(ns.domain) code=\(ns.code) \(ns.localizedDescription)")
                 loadingRequest.finishLoading(with: error)
                 return
             }
             guard let http = response as? HTTPURLResponse else {
+                self.diag("流请求无 HTTP 响应")
                 loadingRequest.finishLoading(with: LibraryError.badResponse("无有效响应"))
                 return
             }
+            let body = data ?? Data()
+            let snippet = String(data: body.prefix(220), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            diag("流响应 HTTP \(http.statusCode) type=\(http.mimeType ?? "-") len=\(body.count) "
+                 + "range=\(http.value(forHTTPHeaderField: "Content-Range") ?? "-")")
             if http.statusCode >= 400 {
-                loadingRequest.finishLoading(with: LibraryError.badResponse("百度直链 HTTP \(http.statusCode)（请检查网络或重新扫码授权）"))
+                let msg = "下载直链 HTTP \(http.statusCode)\(snippet.isEmpty ? "" : "：\(snippet)")"
+                self.diag("流错误：\(msg)")
+                loadingRequest.finishLoading(with: LibraryError.badResponse(msg))
                 return
             }
-            let body = data ?? Data()
+            if body.isEmpty {
+                self.diag("流错误：服务器返回空数据")
+                loadingRequest.finishLoading(with: LibraryError.badResponse("下载直链返回空数据"))
+                return
+            }
+
             if let info = loadingRequest.contentInformationRequest {
                 let total = Self.parseContentRangeTotal(http.value(forHTTPHeaderField: "Content-Range"))
-                    ?? (http.statusCode == 206 ? http.expectedContentLength + start : http.expectedContentLength)
-                info.contentType = http.mimeType ?? "audio/mpeg"
+                    ?? (self.expectedLength > 0 ? self.expectedLength : http.expectedContentLength)
+                // 关键：contentType 必须是 UTI，不能是 MIME；且媒体资源必须允许字节范围访问
+                let allowed = info.allowedContentTypes
+                if let allowed = allowed, !allowed.isEmpty {
+                    info.contentType = allowed.contains(self.uti) ? self.uti : nil
+                } else {
+                    info.contentType = self.uti
+                }
                 info.contentLength = total > 0 ? total : Int64(body.count)
-                info.isByteRangeAccessSupported = (http.statusCode == 206 || http.value(forHTTPHeaderField: "Accept-Ranges") != nil)
+                info.isByteRangeAccessSupported = true
+                info.isEntireLengthAvailableOnDemand = false
+                if !self.reportedInfo {
+                    self.reportedInfo = true
+                    self.diag("媒体信息 UTI=\(info.contentType ?? "nil(自动识别)") total=\(info.contentLength) "
+                              + "byteRange=\(info.isByteRangeAccessSupported) "
+                              + "allowed=\(allowed?.joined(separator: ",") ?? "nil")")
+                }
             }
-            loadingRequest.response = http
+            // 用与 loadingRequest.url 匹配的响应对象，避免 AVFoundation 拒绝跨域 URL 的响应
+            let fields: [String: String] = [
+                "Content-Type": http.mimeType ?? "application/octet-stream",
+                "Accept-Ranges": "bytes"
+            ]
+            loadingRequest.response = HTTPURLResponse(
+                url: loadingRequest.url,
+                statusCode: http.statusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: fields
+            )
             if let dr = loadingRequest.dataRequest {
                 if http.statusCode == 206 {
-                    // 206：服务器已按 Range 返回，全部交给本次请求
                     if !body.isEmpty { dr.respond(with: body) }
                 } else {
-                    // 200：服务器忽略 Range 返回全量，按请求的 offset 与 length 精确切片
+                    // 服务器忽略 Range 返回 200：按请求 offset/length 精确切片
                     let offset = Int(clamping: max(Int64(0), dr.requestedOffset))
                     if offset < body.count {
                         let remain = body.count - offset
@@ -105,7 +178,6 @@ final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         tasks.removeValue(forKey: loadingRequest)?.cancel()
     }
 
-    /// 从 "bytes 0-2097151/12345678" 解析文件总长度
     private static func parseContentRangeTotal(_ header: String?) -> Int64? {
         guard let header = header, let slash = header.lastIndex(of: "/") else { return nil }
         let tail = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
@@ -164,6 +236,8 @@ final class AudioEngine: ObservableObject {
     @Published var shuffle = false
     @Published var repeatMode: RepeatMode = .all
     @Published var errorMessage: String?
+    /// 播放诊断日志，红字区直接展示，便于定位具体失败原因
+    @Published var diagnosticLog: [String] = []
     @Published var isLoading = false
     @Published var lyrics: [LyricLine] = []
     @Published var currentLyricIndex: Int = -1
@@ -190,11 +264,17 @@ final class AudioEngine: ObservableObject {
         player?.pause()
     }
 
+    private func log(_ text: String) {
+        diagnosticLog.append(text)
+        if diagnosticLog.count > 30 { diagnosticLog.removeFirst(diagnosticLog.count - 30) }
+    }
+
     func play(_ track: Track, queue: [Track]? = nil) {
         if let q = queue { self.queue = q }
         playGeneration += 1
         let gen = playGeneration
         errorMessage = nil
+        diagnosticLog = []
         isLoading = true
         isPlaying = false
         current = track
@@ -202,11 +282,14 @@ final class AudioEngine: ObservableObject {
         duration = 0
         lyrics = []
         currentLyricIndex = -1
+        log("曲目：\(track.name)｜\(track.item.lowercaseExtension.uppercased())｜\(track.size) 字节｜fs_id=\(track.item.id)")
         Task { @MainActor in
             do {
-                let (url, headers) = try await CloudDriveAPI.shared.downloadURL(for: track.item)
+                let (url, headers) = try await CloudDriveAPI.shared.downloadURL(for: track.item) { [weak self] msg in
+                    Task { @MainActor in self?.log(msg) }
+                }
                 guard gen == self.playGeneration else { return }
-                self.startPlayback(realURL: url, headers: headers)
+                self.startPlayback(realURL: url, headers: headers, track: track)
                 let text = await self.loadLyricText(for: track)
                 if let text = text, gen == self.playGeneration {
                     self.lyrics = LyricParser.parse(text)
@@ -215,9 +298,15 @@ final class AudioEngine: ObservableObject {
             } catch {
                 guard gen == self.playGeneration else { return }
                 self.isLoading = false
+                self.log("获取直链失败：\(error.localizedDescription)")
                 self.errorMessage = error.localizedDescription
             }
         }
+    }
+
+    func retry() {
+        guard let track = current else { return }
+        play(track)
     }
 
     private func loadLyricText(for track: Track) async -> String? {
@@ -225,24 +314,41 @@ final class AudioEngine: ObservableObject {
         return try? await CloudDriveAPI.shared.downloadLyric(fsID: fsid)
     }
 
-    private func startPlayback(realURL: URL, headers: [String: String]) {
+    private func startPlayback(realURL: URL, headers: [String: String], track: Track) {
+        let gen = playGeneration
         if let timeObserver = timeObserver { player?.removeTimeObserver(timeObserver) }
         statusObservation?.invalidate()
         player?.pause()
-        let (asset, loader) = StreamingResourceLoader.makeAsset(realURL: realURL, headers: headers)
+        let uti = AudioUTI.forExtension(track.item.lowercaseExtension)
+        let (asset, loader) = StreamingResourceLoader.makeAsset(
+            realURL: realURL,
+            headers: headers,
+            uti: uti,
+            expectedLength: track.size,
+            onDiagnostic: { [weak self] text in
+                guard let self = self, self.playGeneration == gen else { return }
+                self.log(text)
+            }
+        )
         self.loader = loader
         let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 5
         let p = AVPlayer(playerItem: item)
+        p.automaticallyWaitsToMinimizeStalling = false
         player = p
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             guard let self = self else { return }
             DispatchQueue.main.async {
+                guard self.playGeneration == gen else { return }
                 if item.status == .failed {
                     self.isLoading = false
                     self.isPlaying = false
-                    self.errorMessage = "播放失败：\(item.error?.localizedDescription ?? "无法加载音频")"
+                    let err = self.describe(item.error)
+                    self.log("AVPlayerItem.failed：\(err)")
+                    self.errorMessage = err
                 } else if item.status == .readyToPlay {
                     self.isLoading = false
+                    self.log("AVPlayerItem.readyToPlay")
                 }
             }
         }
@@ -258,6 +364,28 @@ final class AudioEngine: ObservableObject {
             }
             self.updateLyricIndex()
         }
+    }
+
+    /// 把 AVError 的 code、domain、原因全部转成可读文字，便于红字诊断
+    private func describe(_ error: Error?) -> String {
+        guard let error = error else { return "无法加载音频（未返回具体错误）" }
+        let ns = error as NSError
+        var parts: [String] = []
+        if ns.domain == AVFoundationErrorDomain {
+            switch ns.code {
+            case -11800: parts.append("AVErrorUnknown：媒体数据无法解析")
+            case -11820: parts.append("AVErrorFileTypeNotSupported：文件格式/类型不受支持")
+            case -11828: parts.append("AVErrorContentIsNotPlayable：内容不可播放")
+            case -11850: parts.append("AVErrorNetworkTimedOut：网络超时")
+            case -11819: parts.append("AVErrorDecodeFailed：解码失败")
+            default: parts.append("AVError \(ns.code)")
+            }
+        } else {
+            parts.append("\(ns.domain) code=\(ns.code)")
+        }
+        if let reason = ns.localizedFailureReason, !reason.isEmpty { parts.append(reason) }
+        parts.append(ns.localizedDescription)
+        return parts.joined(separator: "｜")
     }
 
     private func updateLyricIndex() {

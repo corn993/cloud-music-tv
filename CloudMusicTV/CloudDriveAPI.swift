@@ -117,7 +117,8 @@ final class CloudDriveAPI {
     // MARK: - 播放 / 歌词直链
 
     /// 取百度开放平台官方 dlink，并按要求拼接 access_token；下载时 UA 必须为 pan.baidu.com
-    private func fileDlink(fsID: String, account: Account) async throws -> URL {
+    private func fileDlink(fsID: String, account: Account,
+                           onDiagnostic: ((String) -> Void)? = nil) async throws -> URL {
         var comps = URLComponents(string: "https://pan.baidu.com/rest/2.0/xpan/multimedia")!
         comps.queryItems = [
             URLQueryItem(name: "method", value: "filemetas"),
@@ -130,15 +131,18 @@ final class CloudDriveAPI {
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 20
         req.setValue(Self.downloadUA, forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await session.data(for: req)
+        let (data, resp) = try await session.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        onDiagnostic?("filemetas HTTP \(status) fsids=[\(fsID)] body=\(String(raw.prefix(260)))")
         let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if let errno = Self.intValue(obj["errno"]), errno != 0 {
-            throw LibraryError.badResponse("百度开放平台获取直链 errno=\(errno) \(obj["errmsg"] ?? "")")
+            throw LibraryError.badResponse("百度开放平台获取直链 errno=\(errno) \(obj["errmsg"] ?? "")（HTTP \(status)）")
         }
         guard let list = obj["list"] as? [[String: Any]],
               let dlink = list.first?["dlink"] as? String, !dlink.isEmpty,
               var urlComps = URLComponents(string: dlink) else {
-            throw LibraryError.badResponse("百度开放平台未返回下载直链：\(String(data: data, encoding: .utf8) ?? "")")
+            throw LibraryError.badResponse("百度开放平台未返回下载直链：\(String(raw.prefix(300)))")
         }
         // 关键：dlink 必须带 access_token 才能下载，否则百度返回 403
         var items = urlComps.queryItems ?? []
@@ -149,12 +153,15 @@ final class CloudDriveAPI {
         guard let finalURL = urlComps.url else {
             throw LibraryError.badResponse("下载直链构造失败")
         }
+        onDiagnostic?("直链 host=\(finalURL.host ?? "-") UA=\(Self.downloadUA) token=已拼")
         return finalURL
     }
 
-    func downloadURL(for item: CloudItem) async throws -> (url: URL, headers: [String: String]) {
+    func downloadURL(for item: CloudItem,
+                     onDiagnostic: ((String) -> Void)? = nil) async throws -> (url: URL, headers: [String: String]) {
         let account = try await validAccount(for: item.provider)
-        let url = try await fileDlink(fsID: item.id, account: account)
+        onDiagnostic?("凭据：access_token 长度 \(account.accessToken.count)，refresh_token 长度 \(account.refreshToken.count)")
+        let url = try await fileDlink(fsID: item.id, account: account, onDiagnostic: onDiagnostic)
         return (url, [
             "User-Agent": Self.downloadUA,
             "Referer": "https://pan.baidu.com/"
