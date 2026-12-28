@@ -30,8 +30,6 @@ struct NowPlayingView: View {
             }
             .ignoresSafeArea()
         }
-        // 点击头部区域折叠/展开
-        .gesture(TapGesture().onEnded { headerExpanded.toggle() })
     }
 
     // MARK: - 背景层
@@ -86,6 +84,7 @@ struct NowPlayingView: View {
                     .padding(.vertical, 8)
                     .background(Theme.surface.opacity(0.8), in: Capsule())
                     .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+                    .onTapGesture { headerExpanded.toggle() }
 
                     Spacer(minLength: 50)
 
@@ -143,6 +142,7 @@ struct NowPlayingView: View {
                 }
                 .padding(.top, 20)
                 .padding(.horizontal, 24)
+                .onTapGesture { headerExpanded.toggle() }
 
                 Button { showDiagnostics.toggle() } label: {
                     Label(showDiagnostics ? "看歌词" : "播放诊断",
@@ -249,7 +249,7 @@ struct NowPlayingView: View {
         .overlay(Capsule().stroke(active ? Theme.accent.opacity(0.55) : Theme.border, lineWidth: 1))
     }
 
-    private func diagnosticPanel: some View {
+    private var diagnosticPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("播放诊断", systemImage: "exclamationmark.triangle.fill")
@@ -307,7 +307,7 @@ private struct LyricsCard: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 14, crossAxisAlignment: .center) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(audio.lyrics.enumerated()), id: \.offset) { index, line in
                         Text(line.text.isEmpty ? "♪" : line.text)
                             .font(currentSize(index))
@@ -316,6 +316,7 @@ private struct LyricsCard: View {
                             .id(index)
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 60)
                 .padding(.vertical, 180)
             }
@@ -327,7 +328,7 @@ private struct LyricsCard: View {
             )
             .onChange(of: audio.currentLyricIndex) { _, idx in
                 guard idx >= 0 else { return }
-                withAnimation(.easeInOut(duration: 0.35).spring(response: 0.35)) {
+                withAnimation(.easeInOut(duration: 0.35)) {
                     proxy.scrollTo(idx, anchor: .center)
                 }
             }
@@ -348,35 +349,6 @@ private struct LyricsCard: View {
         if index == audio.currentLyricIndex { return Theme.accent }
         if index < audio.currentLyricIndex { return Theme.textSecondary.opacity(0.42) }
         return Theme.text.opacity(0.68)
-    }
-}
-
-/// tvOS 胶囊按钮：聚焦时青蓝发光描边并轻微放大（供其他视图复用）
-struct TVPillButtonStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
-    var primary = false
-    var destructive = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let tint = destructive ? Theme.danger : (primary ? Theme.accent : Theme.text)
-        return configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundColor(isFocused ? .white : tint)
-            .padding(.horizontal, 26)
-            .padding(.vertical, 12)
-            .background(
-                isFocused
-                    ? (destructive ? Theme.danger.opacity(0.75) : Theme.accent.opacity(0.55))
-                    : (primary ? Theme.accent.opacity(0.18) : Theme.surfaceLight),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .stroke(isFocused ? Theme.accent : (primary ? Theme.accent.opacity(0.45) : Theme.border),
-                            lineWidth: isFocused ? 2.5 : 1)
-            )
-            .scaleEffect(isFocused ? 1.05 : 1.0)
-            .shadow(color: isFocused ? Theme.accent.opacity(0.45) : .clear, radius: 12)
     }
 }
 
