@@ -14,52 +14,64 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("曲库").font(.largeTitle.bold())
-                Spacer()
-                if !store.tracks.isEmpty {
-                    Button("刷新") { store.scan() }
-                }
-            }
-            HStack {
-                TextField("搜索歌曲 / 歌手 / 专辑", text: $query)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Color.white.opacity(0.08))
-                    .cornerRadius(20)
-                    .frame(maxWidth: 560)
-                Spacer()
-                Text(store.status).foregroundColor(.secondary).font(.caption)
-            }
-            if store.isScanning {
+        ZStack {
+            Theme.backgroundGradient.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    ProgressView()
-                    Text(store.status).foregroundColor(.secondary)
-                }
-            }
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(filtered) { track in
-                        TrackRow(
-                            track: track,
-                            isCurrent: audio.current?.id == track.id,
-                            onPlay: { audio.play(track, queue: filtered) },
-                            onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
-                        )
+                    Label("曲库", systemImage: "music.note.list")
+                        .font(.largeTitle.bold())
+                        .foregroundColor(Theme.text)
+                    Spacer()
+                    if !store.tracks.isEmpty {
+                        Button("刷新") { store.scan() }
+                            .buttonStyle(TVPillButtonStyle())
                     }
                 }
-                .padding(.bottom, 120)
-            }
-            if filtered.isEmpty && !store.isScanning {
-                VStack(spacing: 16) {
-                    Text("还没有歌曲").font(.title2)
-                    Text("请先到「设置」扫码授权百度网盘").foregroundColor(.secondary)
+                HStack {
+                    TextField("搜索歌曲 / 歌手 / 专辑", text: $query)
+                        .textFieldStyle(.plain)
+                        .foregroundColor(Theme.text)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Theme.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 20))
+                        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.border, lineWidth: 1))
+                        .frame(maxWidth: 560)
+                    Spacer()
+                    Text(store.status).foregroundColor(Theme.textSecondary).font(.caption)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if store.isScanning {
+                    HStack {
+                        ProgressView()
+                        Text(store.status).foregroundColor(Theme.textSecondary)
+                    }
+                }
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(filtered) { track in
+                            TrackRow(
+                                track: track,
+                                isCurrent: audio.current?.id == track.id,
+                                onPlay: { audio.play(track, queue: filtered) },
+                                onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
+                            )
+                        }
+                    }
+                    .padding(.bottom, 120)
+                }
+                if filtered.isEmpty && !store.isScanning {
+                    VStack(spacing: 16) {
+                        Image(systemName: "music.note.list").font(.system(size: 52))
+                            .foregroundColor(Theme.accent.opacity(0.5))
+                        Text("还没有歌曲").font(.title2).foregroundColor(Theme.text)
+                        Text("请先到「设置 → 音乐目录」添加歌曲所在目录；未添加目录时不扫描全盘")
+                            .foregroundColor(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
+            .padding(60)
         }
-        .padding(60)
     }
 }
 
@@ -68,27 +80,32 @@ struct FavoritesView: View {
     @EnvironmentObject var store: LibraryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("收藏").font(.largeTitle.bold())
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(store.favoriteTracks) { track in
-                        TrackRow(
-                            track: track,
-                            isCurrent: audio.current?.id == track.id,
-                            onPlay: { audio.play(track, queue: store.favoriteTracks) },
-                            onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
-                        )
+        ZStack {
+            Theme.backgroundGradient.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                Label("收藏", systemImage: "heart.fill")
+                    .font(.largeTitle.bold())
+                    .foregroundColor(Theme.text)
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(store.favoriteTracks) { track in
+                            TrackRow(
+                                track: track,
+                                isCurrent: audio.current?.id == track.id,
+                                onPlay: { audio.play(track, queue: store.favoriteTracks) },
+                                onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
+                            )
+                        }
                     }
+                    .padding(.bottom, 120)
                 }
-                .padding(.bottom, 120)
+                if store.favoriteTracks.isEmpty {
+                    Text("在曲库或目录里点爱心即可收藏歌曲")
+                        .foregroundColor(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
-            if store.favoriteTracks.isEmpty {
-                Text("在曲库或目录里点爱心即可收藏歌曲")
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            .padding(60)
         }
-        .padding(60)
     }
 }

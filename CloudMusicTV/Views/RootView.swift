@@ -25,28 +25,33 @@ struct RootView: View {
                     HStack(spacing: 24) {
                         Image(systemName: audio.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                             .font(.title)
+                            .foregroundColor(Theme.accent)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(audio.current?.title ?? "")
                                 .font(.headline)
+                                .foregroundColor(Theme.text)
                                 .lineLimit(1)
                             Text(audio.current?.artist.isEmpty == false ? audio.current!.artist : (audio.current?.provider.title ?? ""))
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(Theme.textSecondary)
                         }
                         Spacer()
                         Text(audio.isLoading ? "加载中…" : timeString(audio.currentTime))
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(Theme.textSecondary)
                     }
                     .padding(.horizontal, 28)
                     .padding(.vertical, 16)
-                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                    .background(Theme.surface.opacity(0.88), in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.accent.opacity(0.35), lineWidth: 1))
                     .padding(.horizontal, 60)
                     .padding(.bottom, 28)
                 }
                 .buttonStyle(.plain)
             }
         }
+        .background(Theme.bgTop)
+        .accentColor(Theme.accent)
         .onChange(of: audio.current?.id) { _, newID in
             if newID != nil { showPlayer = true }
         }
@@ -119,7 +124,12 @@ struct TrackRow: View {
             }
         }
         .padding(14)
-        .background(isCurrent ? Color.accentColor.opacity(0.12) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16))
+        .background(isCurrent ? Theme.accent.opacity(0.14) : Theme.surface.opacity(0.55),
+                    in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(isCurrent ? Theme.accent.opacity(0.5) : Theme.border, lineWidth: 1)
+        )
     }
 }
 
@@ -135,7 +145,7 @@ struct FlowHostView: View {
             case .folders(let provider):
                 FolderPickerView(provider: provider)
             case .none:
-                Color.black.ignoresSafeArea()
+                Theme.bgTop.ignoresSafeArea()
             }
         }
     }

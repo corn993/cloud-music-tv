@@ -97,7 +97,13 @@ final class LibraryStore: ObservableObject {
             }
             self.tracks = found
             self.isScanning = false
-            self.status = found.isEmpty ? "未找到音频文件（支持 mp3 / m4a / flac / wav 等）" : "共 \(found.count) 首歌曲"
+            if found.isEmpty {
+                self.status = TokenStore.shared.musicFolders(for: .baidu).isEmpty
+                    ? "尚未添加音乐目录，不扫描全盘；请到「设置 → 音乐目录」添加"
+                    : "已添加目录内未找到音频文件（支持 mp3 / m4a / flac / wav 等）"
+            } else {
+                self.status = "共 \(found.count) 首歌曲"
+            }
         }
     }
 }

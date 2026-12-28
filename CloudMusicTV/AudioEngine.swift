@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import UniformTypeIdentifiers
+import UIKit
 
 enum RepeatMode: String, CaseIterable {
     case off, all, one
@@ -241,6 +242,7 @@ final class AudioEngine: ObservableObject {
     @Published var isLoading = false
     @Published var lyrics: [LyricLine] = []
     @Published var currentLyricIndex: Int = -1
+    @Published var artworkImage: UIImage?
 
     private var player: AVPlayer?
     private var loader: StreamingResourceLoader?
@@ -282,6 +284,7 @@ final class AudioEngine: ObservableObject {
         duration = 0
         lyrics = []
         currentLyricIndex = -1
+        artworkImage = nil
         log("曲目：\(track.name)｜\(track.item.lowercaseExtension.uppercased())｜\(track.size) 字节｜fs_id=\(track.item.id)")
         Task { @MainActor in
             do {
@@ -290,10 +293,22 @@ final class AudioEngine: ObservableObject {
                 }
                 guard gen == self.playGeneration else { return }
                 self.startPlayback(realURL: url, headers: headers, track: track)
-                let text = await self.loadLyricText(for: track)
-                if let text = text, gen == self.playGeneration {
-                    self.lyrics = LyricParser.parse(text)
+                // 本地同名 .lrc 优先；没有时按设置里的歌词 API 获取
+                let local = await self.loadLyricText(for: track)
+                if let local = local, !local.isEmpty {
+                    if gen == self.playGeneration {
+                        self.lyrics = LyricParser.parse(local)
+                        self.updateLyricIndex()
+                    }
+                } else if let remote = await MetadataService.shared.lyrics(for: track),
+                          gen == self.playGeneration {
+                    self.lyrics = LyricParser.parse(remote)
                     self.updateLyricIndex()
+                }
+                // 本地封面优先；缺失时用封面 API 补齐
+                if track.artworkURL == nil, let img = await MetadataService.shared.artwork(for: track),
+                   gen == self.playGeneration {
+                    self.artworkImage = img
                 }
             } catch {
                 guard gen == self.playGeneration else { return }

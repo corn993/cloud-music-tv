@@ -14,9 +14,11 @@ Apple TV (CloudMusicTV-v0.x.ipa)
  │           pan.baidu.com/rest/2.0/xpan/multimedia?method=filemetas&dlink=1
  │           dlink 必须拼接 access_token，下载 UA 必须为 pan.baidu.com
  ├── 凭据只保存在 tvOS Keychain
+ ├── 扫描：仅扫描已添加的音乐目录；未添加目录时不扫描全盘
+ ├── 封面/歌词：本地同名 .lrc / cover 优先；缺失时走「设置 → 封面与歌词 API」
+ │           （内置网易云公开接口，或自定义 URL 模板）
  └── 播放：AVPlayer + AVAssetResourceLoaderDelegate（注入 pan.baidu.com UA、正确设置 UTI/Range）
            独立全屏播放页：专辑图 + 滚动歌词 + 红字播放诊断
-           同目录同名 .lrc 歌词自动匹配并随播放进度滚动
 ```
 
 ## 编译 IPA（GitHub Actions）
@@ -40,13 +42,14 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 2. 点击 **「扫码登录」**，电视显示百度开放平台官方二维码与授权码
 3. 用手机「百度网盘 App」/「百度 App」扫码，或在手机浏览器打开 `openapi.baidu.com/device` 输入授权码，点「允许授权」
 4. 手机确认后，电视**自动进入「选择音乐目录」**：进入存放歌曲的文件夹，点「添加」或「添加此目录」加入曲库；可添加多个目录，也可随时移除
-5. 点「完成并开始扫描」，App 只扫描已添加的目录；也可点「扫描整个网盘」兜底全盘扫描
+5. 点「完成并开始扫描」，App 只扫描已添加目录中的音频文件；**未添加目录时不会扫描全盘**
 6. 之后可在「设置」→「音乐目录」重新增删目录，或点「重新扫描曲库」刷新曲库
-7. 登录失效或想换账号时，在「设置」里点「重新扫码」或「断开」
+7. 在「设置 → 封面与歌词 API」选择「内置网易云」（默认）或填自定义 URL 模板；本地同名 .lrc / 封面优先，缺失时自动调用 API 补齐
+8. 登录失效或想换账号时，在「设置」里点「重新扫码」或「断开」
 
 ## 功能
 
-- 百度网盘官方设备码授权，登录成功后可选择并添加音乐目录，按目录精确扫描（最多 6 层目录 / 2000 首）
+- 百度网盘官方设备码授权，登录成功后可选择并添加音乐目录，仅扫描已添加目录的音频（最多 6 层 / 2000 首；未添加目录不扫描全盘）
 - 曲库 / 按目录浏览 / 搜索（搜索框需蓝牙键盘）/ 收藏
 - 播放 / 暂停 / 上一首 / 下一首 / ±15 秒快进退 / 单曲循环 / 列表循环 / 随机播放
 - 支持 mp3、m4a、aac、flac、wav、alac、ogg、opus 等 AVPlayer 可解码格式
@@ -76,6 +79,8 @@ CloudMusicTV/
   QRLoginService.swift           百度开放平台设备码二维码与异步轮询
   CloudDriveAPI.swift            百度 xpan 官方文件接口与串流
   AudioEngine.swift              AVPlayer 队列与自定义请求头串流
+  MetadataService.swift          封面与歌词 API（内置网易云 / 自定义模板）
+  Theme.swift                    全局配色与胶囊按钮样式
   Info.plist
-  Views/                         设置、扫码登录、音乐目录选择、曲库、目录、收藏、播放器
+  Views/                         设置、扫码登录、音乐目录选择、曲库、目录、收藏、独立播放页
 ```

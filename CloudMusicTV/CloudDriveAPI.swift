@@ -194,20 +194,15 @@ final class CloudDriveAPI {
         do {
             let valid = try await validAccount(for: provider)
             let folders = TokenStore.shared.musicFolders(for: provider)
-            if folders.isEmpty {
-                // 未添加音乐目录时，兜底扫描整个网盘
-                let root = CloudItem(
-                    id: "root", name: valid.provider.title, isDir: true, size: 0,
-                    provider: valid.provider, parentID: "", path: "/",
-                    thumbnail: nil
-                )
-                try await walk(item: root, account: valid, depth: 0, album: "", into: &tracks, onProgress: onProgress)
-            } else {
-                for folder in folders {
-                    onProgress?("正在扫描「\(folder.name)」…")
-                    try await walk(item: folder.cloudItem, account: valid, depth: 0,
-                                   album: folder.name, into: &tracks, onProgress: onProgress)
-                }
+            // 未添加音乐目录时绝不扫描全盘，只提示用户先选择目录
+            guard !folders.isEmpty else {
+                onProgress?("未添加音乐目录，不会扫描全盘；请到「设置 → 音乐目录」添加歌曲所在文件夹")
+                return []
+            }
+            for folder in folders {
+                onProgress?("正在扫描「\(folder.name)」…")
+                try await walk(item: folder.cloudItem, account: valid, depth: 0,
+                               album: folder.name, into: &tracks, onProgress: onProgress)
             }
         } catch {
             onProgress?("\(provider.title)：\(error.localizedDescription)")

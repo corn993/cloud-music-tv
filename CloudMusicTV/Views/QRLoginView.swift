@@ -7,15 +7,15 @@ struct QRLoginView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(white: 0.08), Color(white: 0.16)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            Theme.backgroundGradient.ignoresSafeArea()
+            RadialGradient(colors: [Theme.accentDeep.opacity(0.25), .clear],
+                           center: .topLeading, startRadius: 20, endRadius: 700)
+                .ignoresSafeArea()
 
             VStack(spacing: 32) {
                 Text("百度网盘官方扫码授权")
                     .font(.largeTitle.bold())
+                    .foregroundColor(Theme.text)
 
                 HStack(alignment: .center, spacing: 48) {
                     Group {
@@ -40,14 +40,16 @@ struct QRLoginView: View {
                         if let code = login.userCode {
                             Text(code)
                                 .font(.system(size: 38, weight: .bold, design: .monospaced))
-                                .foregroundColor(.yellow)
+                                .foregroundColor(Theme.gold)
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 8)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                                .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         }
                         Text("3. 在手机上点「允许授权」，电视自动进入音乐目录选择")
+                            .foregroundColor(Theme.text)
 
-                        Divider().frame(width: 420)
+                        Divider().frame(width: 420).background(Theme.border)
 
                         HStack(spacing: 8) {
                             Image(systemName: statusSymbol)
@@ -61,9 +63,11 @@ struct QRLoginView: View {
                             Button("重新生成二维码") {
                                 login.start(provider: provider)
                             }
+                            .buttonStyle(TVPillButtonStyle())
                             Button("返回") {
                                 store.closeFlow()
                             }
+                            .buttonStyle(TVPillButtonStyle())
                         }
                         .padding(.top, 8)
                     }
@@ -71,6 +75,7 @@ struct QRLoginView: View {
                 Spacer(minLength: 20)
             }
             .padding(60)
+            .foregroundColor(Theme.textSecondary)
         }
         .onAppear {
             login.onSuccess = { account in

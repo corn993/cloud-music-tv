@@ -4,126 +4,203 @@ struct SettingsView: View {
     @EnvironmentObject var store: LibraryStore
     /// 全屏目录页关闭后，tvOS 焦点常停留在已消失的 cover 上；用显式焦点把焦点拉回设置页
     @FocusState private var rescanFocused: Bool
+    @State private var config: MetadataConfig = TokenStore.shared.metadataConfig
 
     private var account: Account? {
         store.accounts.first { $0.provider == .baidu }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text("网盘账号")
-                        .font(.largeTitle.bold())
+        ZStack {
+            Theme.backgroundGradient.ignoresSafeArea()
+            RadialGradient(colors: [Theme.accentDeep.opacity(0.18), .clear],
+                           center: .topLeading, startRadius: 20, endRadius: 700)
+                .ignoresSafeArea()
 
-                    Text("使用百度网盘开放平台官方设备码授权，凭据只保存在 Apple TV 本机 Keychain，不经过 OpenList 或任何自建服务器。")
-                        .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 16) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "gearshape.2.fill")
+                                .font(.largeTitle)
+                                .foregroundColor(Theme.accent)
+                            Text("设置")
+                                .font(.largeTitle.bold())
+                                .foregroundColor(Theme.text)
+                        }
 
-                    HStack(spacing: 24) {
-                        Image(systemName: "cloud")
-                            .font(.title)
-                            .foregroundColor(account == nil ? .secondary : .accentColor)
-                            .frame(width: 48)
+                        // 网盘账号
+                        VStack(alignment: .leading, spacing: 16) {
+                            Label("网盘账号", systemImage: "cloud.fill")
+                                .font(.headline)
+                                .foregroundColor(Theme.accent)
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(Provider.baidu.title).font(.headline)
-                            if let acc = account {
-                                Text("已登录 · 更新于 \(acc.updatedAt.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.caption).foregroundColor(.secondary)
+                            Text("百度网盘开放平台官方设备码授权，凭据仅保存在 Apple TV 本机 Keychain。")
+                                .font(.caption)
+                                .foregroundColor(Theme.textSecondary)
+
+                            HStack(spacing: 20) {
+                                Image(systemName: "cloud.circle.fill")
+                                    .font(.system(size: 42))
+                                    .foregroundColor(account == nil ? Theme.textSecondary : Theme.accent)
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(Provider.baidu.title)
+                                        .font(.headline)
+                                        .foregroundColor(Theme.text)
+                                    if let acc = account {
+                                        Text("已登录 · 更新于 \(acc.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                                            .font(.caption).foregroundColor(Theme.textSecondary)
+                                    } else {
+                                        Text("未登录").font(.caption).foregroundColor(Theme.textSecondary)
+                                    }
+                                    let folders = store.musicFolders(for: .baidu)
+                                    Text(folders.isEmpty ? "未添加音乐目录（不会扫描全盘）"
+                                         : "音乐目录：\(folders.map { $0.name }.joined(separator: "、"))")
+                                        .font(.caption)
+                                        .foregroundColor(folders.isEmpty ? Theme.gold : Theme.accent)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if account != nil {
+                                    Button("音乐目录") { store.openFlow(.folders(.baidu)) }
+                                        .buttonStyle(TVPillButtonStyle())
+                                    Button("断开") { store.disconnect(.baidu) }
+                                        .buttonStyle(TVPillButtonStyle(destructive: true))
+                                }
+                                Button(account == nil ? "扫码登录" : "重新扫码") {
+                                    store.openFlow(.login(.baidu))
+                                }
+                                .buttonStyle(TVPillButtonStyle(primary: account == nil))
+                            }
+                        }
+                        .padding(22)
+                        .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.border, lineWidth: 1))
+
+                        // 封面与歌词 API
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack {
+                                Label("封面与歌词 API", systemImage: "music.mic")
+                                    .font(.headline)
+                                    .foregroundColor(Theme.accent)
+                                Spacer()
+                                Text("本地 .lrc / 封面优先，缺失时自动调用")
+                                    .font(.caption)
+                                    .foregroundColor(Theme.textSecondary)
+                            }
+
+                            Text("选择接口来源：内置网易云公开接口，或填写自己的 URL 模板（支持 {title}、{artist}、{album}、{name}、{query} 占位符）。")
+                                .font(.caption)
+                                .foregroundColor(Theme.textSecondary)
+
+                            HStack(spacing: 14) {
+                                Button { setPreset("netease") } label: {
+                                    Label("内置网易云", systemImage: config.preset == "netease" ? "checkmark.circle.fill" : "circle")
+                                }
+                                .buttonStyle(TVPillButtonStyle(primary: config.preset == "netease"))
+
+                                Button { setPreset("custom") } label: {
+                                    Label("自定义 API", systemImage: config.preset == "custom" ? "checkmark.circle.fill" : "circle")
+                                }
+                                .buttonStyle(TVPillButtonStyle(primary: config.preset == "custom"))
+
+                                Button { setPreset("off") } label: {
+                                    Label("关闭", systemImage: config.preset == "off" ? "checkmark.circle.fill" : "circle")
+                                }
+                                .buttonStyle(TVPillButtonStyle())
+                            }
+
+                            if config.preset == "custom" {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("歌词 API（返回 LRC 文本，或 JSON 中 lyric/lrc 字段）")
+                                            .font(.caption)
+                                            .foregroundColor(Theme.textSecondary)
+                                        TextField("https://example.com/lrc?title={title}&artist={artist}", text: $config.lyricAPI)
+                                            .textFieldStyle(.plain)
+                                            .font(.footnote)
+                                            .foregroundColor(Theme.text)
+                                            .padding(12)
+                                            .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
+                                            .onChange(of: config.lyricAPI) { _, _ in saveConfig() }
+                                    }
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("封面 API（返回图片、图片 URL，或 JSON 中 cover/picUrl/url 字段）")
+                                            .font(.caption)
+                                            .foregroundColor(Theme.textSecondary)
+                                        TextField("https://example.com/cover?title={title}&artist={artist}", text: $config.coverAPI)
+                                            .textFieldStyle(.plain)
+                                            .font(.footnote)
+                                            .foregroundColor(Theme.text)
+                                            .padding(12)
+                                            .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
+                                            .onChange(of: config.coverAPI) { _, _ in saveConfig() }
+                                    }
+                                }
+                            } else if config.preset == "netease" {
+                                Text("已启用：按「歌名 + 歌手」搜索网易云歌曲 ID，自动获取 LRC 歌词与专辑封面。")
+                                    .font(.caption)
+                                    .foregroundColor(Theme.accent)
                             } else {
-                                Text("未登录").font(.caption).foregroundColor(.secondary)
-                            }
-                            let folders = store.musicFolders(for: .baidu)
-                            if !folders.isEmpty {
-                                Text("音乐目录：\(folders.map { $0.name }.joined(separator: "、"))")
-                                    .font(.caption).foregroundColor(.accentColor).lineLimit(1)
+                                Text("已关闭：仅使用网盘内的同名 .lrc 与封面图片。")
+                                    .font(.caption)
+                                    .foregroundColor(Theme.textSecondary)
                             }
                         }
-                        Spacer()
-                        if account != nil {
-                            Button("音乐目录") { store.openFlow(.folders(.baidu)) }
-                                .buttonStyle(TVPillButtonStyle())
-                        }
-                        if let acc = account {
-                            Button("断开") { store.disconnect(acc.provider) }
-                                .buttonStyle(TVPillButtonStyle())
-                        }
-                        Button(account == nil ? "扫码登录" : "重新扫码") {
-                            store.openFlow(.login(.baidu))
-                        }
-                        .buttonStyle(TVPillButtonStyle())
+                        .padding(22)
+                        .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.border, lineWidth: 1))
                     }
-                    .padding(20)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
-
-                    Text("提示：选择音乐目录后点「完成并开始扫描」；百度网盘授权有效期约 30 天，失效后重新扫码即可。")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    .padding(.horizontal, 60)
+                    .padding(.top, 40)
+                    .padding(.bottom, 20)
                 }
-                .padding(.horizontal, 60)
-                .padding(.top, 40)
-                .padding(.bottom, 20)
-            }
 
-            Divider().padding(.horizontal, 60)
+                Divider().background(Theme.border).padding(.horizontal, 60)
 
-            // 固定底部扫描区：放在 ScrollView 外，保证 tvOS 焦点引擎始终可到达
-            HStack(spacing: 20) {
-                Button("重新扫描曲库") { store.scan() }
-                    .buttonStyle(TVPillButtonStyle())
+                // 固定底部扫描区：放在 ScrollView 外，保证 tvOS 焦点引擎始终可到达
+                HStack(spacing: 20) {
+                    Button { store.scan() } label: {
+                        Label("重新扫描曲库", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(TVPillButtonStyle(primary: true))
                     .focused($rescanFocused)
 
-                if store.isScanning {
-                    ProgressView()
+                    if store.isScanning { ProgressView() }
+                    if !store.status.isEmpty {
+                        Text(store.status).font(.caption).foregroundColor(Theme.textSecondary)
+                    }
+                    Spacer()
                 }
-                if !store.status.isEmpty {
-                    Text(store.status).font(.caption).foregroundColor(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 60)
-            .padding(.bottom, 20)
+                .padding(.horizontal, 60)
+                .padding(.bottom, 20)
 
-            if let err = store.errorMessage {
-                Text(err)
-                    .font(.caption)
-                    .foregroundColor(.red)
-                    .padding(.horizontal, 60)
+                if let err = store.errorMessage {
+                    Text(err).font(.caption).foregroundColor(Theme.danger).padding(.horizontal, 60)
+                }
             }
         }
-        .onAppear {
-            restoreFocus()
-        }
+        .onAppear { restoreFocus() }
         .onChange(of: store.showFlow) { _, isShowing in
             if !isShowing { restoreFocus() }
         }
     }
 
+    private func setPreset(_ preset: String) {
+        config.preset = preset
+        config.enabled = preset != "off"
+        saveConfig()
+    }
+
+    private func saveConfig() {
+        TokenStore.shared.metadataConfig = config
+    }
+
     private func restoreFocus() {
-        // 等全屏 cover 完全退场后再抢占焦点，避免被覆盖层吞掉
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 450_000_000)
             rescanFocused = true
         }
-    }
-}
-
-/// tvOS 胶囊按钮：聚焦时高亮描边并轻微放大，便于确认焦点位置
-struct TVPillButtonStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 26)
-            .padding(.vertical, 12)
-            .background(
-                isFocused ? Color.accentColor.opacity(0.55) : Color.white.opacity(0.10),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 2)
-            )
-            .scaleEffect(isFocused ? 1.04 : 1.0)
     }
 }

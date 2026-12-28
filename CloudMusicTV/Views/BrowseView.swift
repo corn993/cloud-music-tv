@@ -10,62 +10,74 @@ struct BrowseView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("目录").font(.largeTitle.bold())
-                Spacer()
-                if !path.isEmpty {
-                    Button("返回上一级") { back() }
+        ZStack {
+            Theme.backgroundGradient.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Label("目录", systemImage: "folder.fill")
+                        .font(.largeTitle.bold())
+                        .foregroundColor(Theme.text)
+                    Spacer()
+                    if !path.isEmpty {
+                        Button("返回上一级") { back() }
+                            .buttonStyle(TVPillButtonStyle())
+                    }
+                    Button("刷新") { load(current) }
+                        .buttonStyle(TVPillButtonStyle())
                 }
-                Button("刷新") { load(current) }
-            }
-            Text(path.map { $0.name }.joined(separator: " / "))
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
+                Text(path.map { $0.name }.joined(separator: " / "))
+                    .font(.caption)
+                    .foregroundColor(Theme.textSecondary)
+                    .lineLimit(1)
 
-            if let err = errorMessage {
-                Text(err).foregroundColor(.red).font(.caption)
-            }
-            if loading { ProgressView() }
+                if let err = errorMessage {
+                    Text(err).foregroundColor(Theme.danger).font(.caption)
+                }
+                if loading { ProgressView() }
 
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(items) { item in
-                        if item.isDir {
-                            Button {
-                                path.append(item)
-                                load(item)
-                            } label: {
-                                HStack(spacing: 18) {
-                                    Image(systemName: "folder.fill").font(.title).foregroundColor(.accentColor)
-                                    Text(item.name).font(.headline)
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundColor(.secondary)
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(items) { item in
+                            if item.isDir {
+                                Button {
+                                    path.append(item)
+                                    load(item)
+                                } label: {
+                                    HStack(spacing: 18) {
+                                        Image(systemName: "folder.fill")
+                                            .font(.title)
+                                            .foregroundColor(Theme.accent)
+                                        Text(item.name)
+                                            .font(.headline)
+                                            .foregroundColor(Theme.text)
+                                        Spacer()
+                                        Image(systemName: "chevron.right").foregroundColor(Theme.textSecondary)
+                                    }
+                                    .padding(16)
+                                    .background(Theme.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
                                 }
-                                .padding(16)
-                                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                                .buttonStyle(.plain)
+                            } else if item.isAudio {
+                                let track = Track.from(item, album: current?.name ?? "")
+                                TrackRow(
+                                    track: track,
+                                    isCurrent: audio.current?.id == track.id,
+                                    onPlay: {
+                                        let songs = items.filter { !$0.isDir && $0.isAudio }
+                                            .map { Track.from($0, album: current?.name ?? "") }
+                                        audio.play(track, queue: songs)
+                                    },
+                                    onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
+                                )
                             }
-                            .buttonStyle(.plain)
-                        } else if item.isAudio {
-                            let track = Track.from(item, album: current?.name ?? "")
-                            TrackRow(
-                                track: track,
-                                isCurrent: audio.current?.id == track.id,
-                                onPlay: {
-                                    let songs = items.filter { !$0.isDir && $0.isAudio }
-                                        .map { Track.from($0, album: current?.name ?? "") }
-                                    audio.play(track, queue: songs)
-                                },
-                                onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
-                            )
                         }
                     }
+                    .padding(.bottom, 120)
                 }
-                .padding(.bottom, 120)
             }
+            .padding(60)
         }
-        .padding(60)
         .onAppear { if items.isEmpty { load(nil) } }
     }
 
@@ -88,8 +100,7 @@ struct BrowseView: View {
                 let valid = try await CloudDriveAPI.shared.validAccount(for: account.provider)
                 let root = CloudItem(
                     id: "root", name: valid.provider.title, isDir: true, size: 0,
-                    provider: valid.provider, parentID: "",
-                    path: valid.provider == .baidu ? "/" : "root", thumbnail: nil
+                    provider: valid.provider, parentID: "", path: "/", thumbnail: nil
                 )
                 let list = try await CloudDriveAPI.shared.listDirectory(
                     provider: valid.provider,

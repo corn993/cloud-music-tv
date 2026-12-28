@@ -102,6 +102,22 @@ final class TokenStore {
         musicFolders.removeAll { $0.id == folder.id }
     }
 
+    // MARK: - 封面 / 歌词 API 配置
+
+    private let metadataKey = "cloudmusictv.metadataConfig"
+
+    var metadataConfig: MetadataConfig {
+        get {
+            guard let data = defaults.data(forKey: metadataKey) else { return MetadataConfig() }
+            return (try? JSONDecoder().decode(MetadataConfig.self, from: data)) ?? MetadataConfig()
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: metadataKey)
+            }
+        }
+    }
+
     // MARK: - 收藏（完整曲目保存在本机 UserDefaults）
 
     private let favoritesKey = "cloudmusictv.favoriteTracks"
