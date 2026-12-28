@@ -41,7 +41,7 @@ final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         var req = URLRequest(url: realURL)
         req.setValue("*/*", forHTTPHeaderField: "Accept")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        if let dr = loadingRequest.dataRequest, dr.requestsData {
+        if let dr = loadingRequest.dataRequest {
             let start = dr.requestedOffset
             let length = Int64(dr.requestedLength)
             if length > 0 {
