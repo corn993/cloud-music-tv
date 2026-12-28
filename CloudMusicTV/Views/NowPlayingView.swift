@@ -28,7 +28,7 @@ struct NowPlayingView: View {
         .onMoveCommand { _ in wakeUI() }
         .onTapGesture { wakeUI() }
         .onAppear {
-            audio.onRemoteInteraction = { [weak self] in self?.wakeUI() }
+            audio.onRemoteInteraction = { self.wakeUI() }
             wakeUI()
         }
         .onDisappear {
@@ -160,7 +160,7 @@ struct NowPlayingView: View {
                     .foregroundColor(.white.opacity(0.75))
                     .frame(width: 52, alignment: .trailing)
                 TVSeekBar(step: 5, onInteract: { self.wakeUI() })
-                    .frame(maxWidth: 900, height: 36)
+                    .frame(maxWidth: 900)
                 Text(format(audio.duration))
                     .font(.caption.monospacedDigit())
                     .foregroundColor(.white.opacity(0.55))
@@ -295,7 +295,7 @@ private struct LyricsStage: View {
                             .foregroundColor(.white.opacity(0.75))
                             .lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 600)
+                    .frame(minHeight: 600, maxWidth: .infinity)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 20) {
                         ForEach(Array(audio.lyrics.enumerated()), id: \.offset) { index, line in
