@@ -5,18 +5,9 @@ struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var router: NavRouter
     @State private var showDiagnostics = false
-    @State private var scrubbing: Double?
 
     private var track: Track? { audio.current }
     private var hasError: Bool { audio.errorMessage != nil }
-    private var sliderMax: Double { max(audio.duration, 1) }
-
-    private var progressBinding: Binding<Double> {
-        Binding(
-            get: { scrubbing ?? min(audio.currentTime, sliderMax) },
-            set: { scrubbing = $0 }
-        )
-    }
 
     var body: some View {
         ZStack {
@@ -152,21 +143,14 @@ struct NowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                // 底部：可拖动进度条 + 遥控器可聚焦的全部控制按钮
-                VStack(spacing: 12) {
-                    VStack(spacing: 4) {
-                        Slider(value: progressBinding, in: 0...sliderMax, step: 1) { editing in
-                            if !editing {
-                                if let target = scrubbing { audio.seek(to: target) }
-                                scrubbing = nil
-                            }
-                        }
-                        .tint(Theme.accent)
-                        .frame(height: 44)
-                        .padding(.horizontal, 12)
+                // 底部：tvOS 可聚焦进度条 + 遥控器可聚焦的全部控制按钮
+                VStack(spacing: 10) {
+                    VStack(spacing: 2) {
+                        TVSeekBar(step: 15)
+                            .padding(.horizontal, 12)
 
                         HStack {
-                            Text(format(scrubbing ?? audio.currentTime))
+                            Text(format(audio.currentTime))
                                 .font(.caption.monospacedDigit())
                                 .foregroundColor(Theme.text)
                             Spacer()
@@ -188,7 +172,7 @@ struct NowPlayingView: View {
                         }
                         .buttonStyle(TVCircleButtonStyle())
 
-                        Button { audio.seek(to: (scrubbing ?? audio.currentTime) - 15) } label: {
+                        Button { audio.seek(to: audio.currentTime - 15) } label: {
                             Image(systemName: "gobackward.15").font(.title2)
                         }
                         .buttonStyle(TVCircleButtonStyle())
@@ -200,7 +184,7 @@ struct NowPlayingView: View {
                         }
                         .buttonStyle(TVCircleButtonStyle(primary: true))
 
-                        Button { audio.seek(to: (scrubbing ?? audio.currentTime) + 15) } label: {
+                        Button { audio.seek(to: audio.currentTime + 15) } label: {
                             Image(systemName: "goforward.15").font(.title2)
                         }
                         .buttonStyle(TVCircleButtonStyle())
@@ -217,7 +201,7 @@ struct NowPlayingView: View {
                         .buttonStyle(TVCircleButtonStyle(active: audio.repeatMode != .off))
                     }
 
-                    Text("遥控器：滑动触摸板拖动进度 · 播放/暂停键控制播放 · 长按播放键可呼出系统播放面板拖动")
+                    Text("遥控器：聚焦进度条后轻点左右边缘调整进度 · 长按播放键可用系统面板拖动 · 播放/暂停键控制播放")
                         .font(.caption2)
                         .foregroundColor(Theme.textSecondary.opacity(0.85))
                 }
@@ -432,5 +416,58 @@ struct TVCircleButtonStyle: ButtonStyle {
             )
             .scaleEffect(isFocused ? 1.08 : 1.0)
             .shadow(color: isFocused ? Theme.accent.opacity(0.55) : .clear, radius: 14)
+    }
+}
+
+/// tvOS 可聚焦进度条：Slider 在 tvOS 不受支持，使用 focusable + onMoveCommand 响应遥控器边缘轻点
+struct TVSeekBar: View {
+    @EnvironmentObject var audio: AudioEngine
+    @Environment(\.isFocused) private var isFocused
+    var step: Double = 15
+
+    private var progress: Double {
+        guard audio.duration.isFinite && audio.duration > 0 else { return 0 }
+        return min(1, max(0, audio.currentTime / audio.duration))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.textSecondary.opacity(0.22))
+                    .frame(height: isFocused ? 12 : 8)
+                Capsule()
+                    .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(8, geo.size.width * progress), height: isFocused ? 12 : 8)
+                Circle().fill(Theme.text)
+                    .frame(width: isFocused ? 26 : 18, height: isFocused ? 26 : 18)
+                    .offset(x: max(0, geo.size.width * progress - (isFocused ? 13 : 9)))
+                    .shadow(color: Theme.accent.opacity(isFocused ? 0.85 : 0.5), radius: isFocused ? 10 : 5)
+                if isFocused {
+                    HStack {
+                        Image(systemName: "chevron.left").foregroundColor(Theme.accent)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundColor(Theme.accent)
+                    }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 6)
+                }
+            }
+            .frame(height: 44, alignment: .center)
+            .contentShape(Rectangle())
+        }
+        .frame(height: 44)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(isFocused ? Theme.accent : Color.clear, lineWidth: isFocused ? 2 : 0)
+        )
+        .focusable()
+        .onMoveCommand { dir in
+            switch dir {
+            case .left: audio.seek(to: audio.currentTime - step)
+            case .right: audio.seek(to: audio.currentTime + step)
+            default: break
+            }
+        }
     }
 }
