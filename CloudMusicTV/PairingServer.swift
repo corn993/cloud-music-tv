@@ -65,7 +65,7 @@ final class PairingServer {
                     var contentLength = 0
                     for line in lines.dropFirst() {
                         if line.lowercased().hasPrefix("content-length:") {
-                            contentLength = Int(line.components(separatedBy: ":").dropFirst().joined(separatedBy: ":").trimmingCharacters(in: .whitespaces)) ?? 0
+                            contentLength = Int(Array(line.components(separatedBy: ":").dropFirst()).joined(separator: ":").trimmingCharacters(in: .whitespaces)) ?? 0
                         }
                     }
                     let bodyStart = end.upperBound

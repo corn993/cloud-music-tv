@@ -77,7 +77,7 @@ struct Track: Identifiable, Hashable, Codable {
         let parts = base.components(separatedBy: " - ")
         if parts.count >= 2 {
             artist = parts[0].trimmingCharacters(in: .whitespaces)
-            title = parts[1..<parts.count].joined(separatedBy: " - ").trimmingCharacters(in: .whitespaces)
+            title = Array(parts.dropFirst()).joined(separator: " - ").trimmingCharacters(in: .whitespaces)
         }
         return Track(
             id: item.id,

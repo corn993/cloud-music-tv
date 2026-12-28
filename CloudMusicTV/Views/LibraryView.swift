@@ -24,7 +24,10 @@ struct LibraryView: View {
             }
             HStack {
                 TextField("搜索歌曲 / 歌手 / 专辑", text: $query)
-                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.08))
+                    .cornerRadius(20)
                     .frame(maxWidth: 560)
                 Spacer()
                 Text(store.status).foregroundColor(.secondary).font(.caption)
