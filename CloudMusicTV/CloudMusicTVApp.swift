@@ -58,6 +58,7 @@ final class LibraryStore: ObservableObject {
         errorMessage = nil
         // 在同一全屏覆盖内切换为目录选择，保证扫码成功后必定进入下一步
         activeFlow = .folders(account.provider)
+        showFlow = true
     }
 
     func finishFolderSelection() {

@@ -88,7 +88,10 @@ struct FolderPickerView: View {
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
 
                 if let err = errorMessage {
-                    Text(err).foregroundColor(.red).font(.caption)
+                    HStack(spacing: 16) {
+                        Text("读取目录失败：\(err)").foregroundColor(.red).font(.caption)
+                        Button("重试") { load() }
+                    }
                 }
 
                 ScrollView {
@@ -118,7 +121,7 @@ struct FolderPickerView: View {
                             .padding(14)
                             .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
                         }
-                        if items.isEmpty && !loading {
+                        if items.isEmpty && !loading && errorMessage == nil {
                             Text("此目录下没有子文件夹，可直接点上方「添加此目录」")
                                 .foregroundColor(.secondary)
                                 .padding(.vertical, 30)

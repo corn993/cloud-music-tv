@@ -51,14 +51,9 @@ struct RootView: View {
             PlayerView().environmentObject(audio)
         }
         .fullScreenCover(isPresented: $store.showFlow) {
-            if let flow = store.activeFlow {
-                switch flow {
-                case .login(let provider):
-                    QRLoginView(provider: provider).environmentObject(store)
-                case .folders(let provider):
-                    FolderPickerView(provider: provider).environmentObject(store)
-                }
-            }
+            // 用稳定的容器视图承载流程：SwiftUI 不会在 cover 已呈现时替换根视图类型，
+            // 因此必须由容器内部订阅 store.activeFlow 才能从扫码页切换到目录选择页。
+            FlowHostView().environmentObject(store)
         }
     }
 
@@ -122,5 +117,23 @@ struct TrackRow: View {
         }
         .padding(14)
         .background(isCurrent ? Color.accentColor.opacity(0.12) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// 全屏流程容器：二维码登录 ↔ 音乐目录选择，在同一呈现内动态切换
+struct FlowHostView: View {
+    @EnvironmentObject var store: LibraryStore
+
+    var body: some View {
+        Group {
+            switch store.activeFlow {
+            case .login(let provider):
+                QRLoginView(provider: provider)
+            case .folders(let provider):
+                FolderPickerView(provider: provider)
+            case .none:
+                Color.black.ignoresSafeArea()
+            }
+        }
     }
 }

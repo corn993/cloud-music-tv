@@ -281,7 +281,8 @@ final class QRLoginService: ObservableObject {
     }
 
     private func baiduCookieIsValid(_ cookie: String) async throws -> Bool {
-        let url = URL(string: "https://pan.baidu.com/api/user/getinfo?clienttype=0&app_id=250528&web=1")!
+        // 注意：/api/user/getinfo 会返回 errno=2(params error)，不能用；网页端登录态以 loginStatus 为准
+        let url = URL(string: "https://pan.baidu.com/api/loginStatus?clienttype=0&app_id=250528&web=1")!
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
         req.setValue(Self.pcUA, forHTTPHeaderField: "User-Agent")
