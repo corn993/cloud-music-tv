@@ -296,8 +296,11 @@ final class QRLoginService: ObservableObject {
 
         // 兜底：部分场景下 channel_v.v 已经是正式 BDUSS
         let direct = "BDUSS=\(credential)"
-        if credential.count >= 100 && (try? await baiduCookieIsValid(direct)) == true {
-            return await withSTOKEN(cookies: ["BDUSS": credential], cookie: direct)
+        if credential.count >= 100 {
+            let valid = (try? await baiduCookieIsValid(direct)) == true
+            if valid {
+                return await withSTOKEN(cookies: ["BDUSS": credential], cookie: direct)
+            }
         }
         throw LibraryError.badResponse(lastError)
     }
