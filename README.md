@@ -1,6 +1,6 @@
 # CloudMusicTV
 
-纯 Apple TV 原生 tvOS 音乐播放器（SwiftUI），**通过百度网盘开放平台官方设备码授权，读取歌曲并直接播放**。全程在 Apple TV 的 IPA 内完成，不依赖 NAS、不依赖自建后端、**也不经过 OpenList 公共中继**。仅支持百度网盘（v0.2 起已移除阿里云盘登录）。
+纯 Apple TV 原生 tvOS 音乐播放器（SwiftUI），**通过百度网盘开放平台官方设备码授权，读取歌曲并直接播放**。
 
 ## 架构
 
@@ -22,10 +22,6 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 ```
 
 ## 编译 IPA（GitHub Actions）
-
-本机 Windows 无法编译 tvOS，用 GitHub 云端 macOS 编译。仓库：<https://github.com/corn993/cloud-music-tv>。
-
-版本号由 `CloudMusicTV/Info.plist` 的 `CFBundleShortVersionString` 控制，出新版时递增 `0.x`，Actions 会自动产出并上传 `CloudMusicTV-v0.x.ipa`。
 
 从零自建时：
 
@@ -49,7 +45,7 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 
 ## 功能
 
-- 百度网盘官方设备码授权，登录成功后可选择并添加音乐目录，仅扫描已添加目录的音频（最多 6 层 / 2000 首；未添加目录不扫描全盘）
+- 百度网盘官方设备码授权，登录成功后可选择并添加音乐目录，仅扫描已添加目录的音频（最多 6 层 / 2000 首）
 - 曲库 / 按目录浏览 / 搜索（搜索框需蓝牙键盘）/ 收藏
 - 播放 / 暂停 / 上一首 / 下一首 / ±15 秒快进退 / 单曲循环 / 列表循环 / 随机播放
 - 支持 mp3、m4a、aac、flac、wav、alac、ogg、opus 等 AVPlayer 可解码格式
