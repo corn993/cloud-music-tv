@@ -278,9 +278,9 @@ final class QRLoginService: ObservableObject {
             let (_, response) = try await session.data(for: req)
             var cookies = (response as? HTTPURLResponse).map { Self.parseCookies(from: $0) } ?? [:]
             // URLSession 自动写入的 Cookie 也一并合并
-            for c in sessionCookies(for: "baidu.com") {
-                if cookies[c.name] == nil || c.name == "BDUSS" || c.name == "STOKEN" {
-                    cookies[c.name] = c.value
+            for (name, value) in sessionCookies(for: "baidu.com") {
+                if cookies[name] == nil || name == "BDUSS" || name == "STOKEN" {
+                    cookies[name] = value
                 }
             }
             let candidate = Self.formatCookies(cookies)
