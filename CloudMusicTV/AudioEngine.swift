@@ -46,7 +46,9 @@ final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         let start = dr?.requestedOffset ?? 0
         let requested = dr?.requestedLength ?? 0
         // 限制单次 Range 长度，避免 requestedLength == Int64.max 时溢出或被百度拒绝
-        let chunk = (requested > 0 && requested != Int64.max) ? min(requested, 8 * 1024 * 1024) : 2 * 1024 * 1024
+        let chunk: Int64 = (requested > 0 && requested != Int64.max)
+            ? min(requested, Int64(8 * 1024 * 1024))
+            : Int64(2 * 1024 * 1024)
         if let dr = dr, (dr.requestsAllDataToEndOfResource || requested > 0) {
             req.setValue("bytes=\(start)-\(start + chunk - 1)", forHTTPHeaderField: "Range")
         }
@@ -81,10 +83,10 @@ final class StreamingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
                     if !body.isEmpty { dr.respond(with: body) }
                 } else {
                     // 200：服务器忽略 Range 返回全量，按请求的 offset 与 length 精确切片
-                    let offset = Int(clamping: max(0, dr.requestedOffset))
+                    let offset = Int(clamping: max(Int64(0), dr.requestedOffset))
                     if offset < body.count {
                         let remain = body.count - offset
-                        let want = dr.requestsAllDataToEndOfResource ? remain : min(remain, Int(clamping: max(0, dr.requestedLength)))
+                        let want = dr.requestsAllDataToEndOfResource ? remain : min(remain, Int(clamping: max(Int64(0), dr.requestedLength)))
                         if want > 0 {
                             dr.respond(with: body.subdata(in: offset..<(offset + want)))
                         }
