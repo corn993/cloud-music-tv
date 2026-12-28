@@ -46,13 +46,16 @@ jobs:
 
       - name: Package IPA
         run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Build/Products/Release-appletvos/CloudMusicTV.app/Info.plist)
+          IPA_NAME="CloudMusicTV-v${VERSION}.ipa"
+          echo "IPA_NAME=${IPA_NAME}" >> "$GITHUB_ENV"
           mkdir -p output/Payload
           cp -R build/Build/Products/Release-appletvos/CloudMusicTV.app output/Payload/
-          cd output && zip -qry ../CloudMusicTV.ipa Payload
+          cd output && zip -qry "../${IPA_NAME}" Payload
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: CloudMusicTV-IPA
-          path: CloudMusicTV.ipa
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_NAME }}
           if-no-files-found: error

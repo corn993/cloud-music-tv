@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 扫码登录成功后（或设置中）选择并添加音乐目录
+/// 扫码登录成功后（或设置中）选择并添加百度网盘音乐目录
 struct FolderPickerView: View {
     let provider: Provider
     @EnvironmentObject var store: LibraryStore
@@ -12,10 +12,7 @@ struct FolderPickerView: View {
     @State private var errorMessage: String?
 
     private var current: CloudItem? { path.last }
-    private var currentPath: String {
-        if provider == .baidu { return current?.path ?? "/" }
-        return path.isEmpty ? "根目录" : path.map { $0.name }.joined(separator: " / ")
-    }
+    private var currentPath: String { current?.path ?? "/" }
 
     var body: some View {
         ZStack {
@@ -38,17 +35,21 @@ struct FolderPickerView: View {
                     Button("重新扫码") {
                         store.openFlow(.login(provider))
                     }
+                    .buttonStyle(TVPillButtonStyle())
                     Button("完成并开始扫描") {
                         store.finishFolderSelection()
                     }
+                    .buttonStyle(TVPillButtonStyle())
                 }
 
                 HStack(spacing: 16) {
                     Text("已添加目录（\(folders.count)）").font(.headline)
                     if !path.isEmpty {
                         Button("返回上一级") { back() }
+                            .buttonStyle(TVPillButtonStyle())
                     }
                     Button("刷新") { load() }
+                        .buttonStyle(TVPillButtonStyle())
                     Spacer()
                     if loading { ProgressView() }
                 }
@@ -85,7 +86,9 @@ struct FolderPickerView: View {
                         .lineLimit(1)
                     Spacer()
                     Button("添加此目录") { addFolder(current) }
+                        .buttonStyle(TVPillButtonStyle())
                     Button("扫描整个网盘") { scanAll() }
+                        .buttonStyle(TVPillButtonStyle())
                 }
                 .padding(14)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
@@ -95,6 +98,7 @@ struct FolderPickerView: View {
                         Text("登录凭据提示：\(credErr)").foregroundColor(.orange).font(.caption)
                         Spacer()
                         Button("重新扫码") { store.openFlow(.login(provider)) }
+                            .buttonStyle(TVPillButtonStyle())
                     }
                 }
 
@@ -102,6 +106,7 @@ struct FolderPickerView: View {
                     HStack(spacing: 16) {
                         Text("读取目录失败：\(err)").foregroundColor(.red).font(.caption)
                         Button("重试") { load() }
+                            .buttonStyle(TVPillButtonStyle())
                     }
                 }
 
@@ -128,6 +133,7 @@ struct FolderPickerView: View {
                                 Spacer()
 
                                 Button("添加") { addFolder(item) }
+                                    .buttonStyle(TVPillButtonStyle())
                             }
                             .padding(14)
                             .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
@@ -158,14 +164,8 @@ struct FolderPickerView: View {
 
     private func addFolder(_ item: CloudItem?) {
         let name = item?.name ?? provider.title
-        let id = item?.id ?? (provider == .baidu ? "/" : "root")
-        let displayPath: String
-        if provider == .baidu {
-            displayPath = item?.path ?? "/"
-        } else {
-            displayPath = path.isEmpty ? "根目录" : (path.map { $0.name } + [name]).joined(separator: " / ")
-        }
-        let folder = MusicFolder(provider: provider, name: name, path: displayPath, itemID: id)
+        let folderPath = item?.path ?? "/"
+        let folder = MusicFolder(provider: provider, name: name, path: folderPath, itemID: folderPath)
         if TokenStore.shared.addMusicFolder(folder) {
             folders = TokenStore.shared.musicFolders(for: provider)
             store.objectWillChange.send()
@@ -179,8 +179,7 @@ struct FolderPickerView: View {
     }
 
     private func scanAll() {
-        let other = TokenStore.shared.musicFolders.filter { $0.provider != provider }
-        TokenStore.shared.musicFolders = other
+        TokenStore.shared.musicFolders = []
         folders = []
         store.finishFolderSelection()
     }
@@ -193,8 +192,7 @@ struct FolderPickerView: View {
                 let valid = try await CloudDriveAPI.shared.validAccount(for: provider)
                 let root = CloudItem(
                     id: "root", name: provider.title, isDir: true, size: 0,
-                    provider: provider, parentID: "",
-                    path: provider == .baidu ? "/" : "root", thumbnail: nil
+                    provider: provider, parentID: "", path: "/", thumbnail: nil
                 )
                 let list = try await CloudDriveAPI.shared.listDirectory(
                     provider: provider, account: valid, parent: current ?? root

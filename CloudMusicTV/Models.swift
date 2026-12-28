@@ -2,30 +2,27 @@ import Foundation
 
 enum Provider: String, Codable, CaseIterable, Identifiable {
     case baidu = "baidu"
-    case aliyun = "aliyun"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .baidu: return "百度网盘"
-        case .aliyun: return "阿里云盘"
         }
     }
 
     var appHint: String {
         switch self {
         case .baidu: return "百度网盘 App 或百度 App"
-        case .aliyun: return "阿里云盘 App"
         }
     }
 }
 
 struct Account: Codable, Identifiable {
     let provider: Provider
-    /// 百度：登录 Cookie（BDUSS/STOKEN...）；阿里云盘：网页 refreshToken
+    /// 百度开放平台 refresh_token
     var refreshToken: String
-    /// 阿里云盘 accessToken；百度留空
+    /// 百度开放平台 access_token
     var accessToken: String
     var driveID: String?
     var updatedAt: Date
@@ -33,14 +30,14 @@ struct Account: Codable, Identifiable {
     var id: String { provider.rawValue }
 }
 
-/// 用户手动添加的音乐目录（百度保存目录路径，阿里云盘保存 file_id）
+/// 用户手动添加的音乐目录（保存百度网盘完整目录路径）
 struct MusicFolder: Codable, Identifiable, Hashable {
     let id: String
     let provider: Provider
     let name: String
-    /// 百度：完整目录路径，如「/我的资源/音乐」；阿里云盘：展示路径
+    /// 完整目录路径，如「/我的资源/音乐」
     let path: String
-    /// 百度：目录路径；阿里云盘：parent_file_id
+    /// 目录路径（与 path 相同）
     let itemID: String
 
     init(provider: Provider, name: String, path: String, itemID: String) {
@@ -55,21 +52,21 @@ struct MusicFolder: Codable, Identifiable, Hashable {
         CloudItem(
             id: itemID, name: name, isDir: true, size: 0,
             provider: provider,
-            parentID: provider == .baidu ? itemID : "",
-            path: provider == .baidu ? itemID : path,
+            parentID: itemID,
+            path: itemID,
             thumbnail: nil
         )
     }
 }
 
 struct CloudItem: Identifiable, Codable, Hashable {
-    let id: String          // 百度 fs_id 或阿里云 file_id
+    let id: String          // 百度 fs_id
     let name: String
     let isDir: Bool
     let size: Int64
     let provider: Provider
-    let parentID: String    // 百度 dir 或阿里云 parent_file_id
-    let path: String        // 百度完整路径 / 阿里云展示路径
+    let parentID: String    // 百度父目录路径
+    let path: String        // 百度完整路径
     let thumbnail: String?
 
     var lowercaseExtension: String {

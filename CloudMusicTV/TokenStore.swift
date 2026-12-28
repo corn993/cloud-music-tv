@@ -5,7 +5,21 @@ final class TokenStore {
     static let shared = TokenStore()
     private let service = "com.cloudmusictv.tokens"
 
-    private init() {}
+    private init() {
+        // 清理旧版阿里云盘遗留凭据、目录与收藏（v0.2 起仅支持百度网盘）
+        let legacyQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "aliyun"
+        ]
+        _ = SecItemDelete(legacyQuery as CFDictionary)
+        if defaults.data(forKey: foldersKey) != nil {
+            musicFolders = musicFolders.filter { $0.provider.rawValue != "aliyun" }
+        }
+        if defaults.data(forKey: favoritesKey) != nil {
+            favoriteTracks = favoriteTracks.filter { $0.provider.rawValue != "aliyun" }
+        }
+    }
 
     func account(for provider: Provider) -> Account? {
         let query: [String: Any] = [

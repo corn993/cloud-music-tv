@@ -54,7 +54,7 @@ struct LibraryView: View {
             if filtered.isEmpty && !store.isScanning {
                 VStack(spacing: 16) {
                     Text("还没有歌曲").font(.title2)
-                    Text("请先到「设置」扫码授权百度网盘或阿里云盘").foregroundColor(.secondary)
+                    Text("请先到「设置」扫码授权百度网盘").foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
