@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import UniformTypeIdentifiers
 import UIKit
+import MediaPlayer
 
 enum RepeatMode: String, CaseIterable {
     case off, all, one
@@ -249,7 +250,9 @@ final class AudioEngine: ObservableObject {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var statusObservation: NSKeyValueObservation?
+    private var rateObservation: NSKeyValueObservation?
     private var playGeneration = 0
+    private var lastInfoSecond = -2
 
     init() {
         endObserver = NotificationCenter.default.addObserver(
@@ -257,13 +260,60 @@ final class AudioEngine: ObservableObject {
         ) { [weak self] _ in
             self?.handleEnded()
         }
+        setupRemoteCommands()
     }
 
     deinit {
         if let timeObserver = timeObserver { player?.removeTimeObserver(timeObserver) }
         if let endObserver = endObserver { NotificationCenter.default.removeObserver(endObserver) }
         statusObservation?.invalidate()
+        rateObservation?.invalidate()
         player?.pause()
+        MPRemoteCommandCenter.shared().playCommand.removeTarget(nil)
+        MPRemoteCommandCenter.shared().pauseCommand.removeTarget(nil)
+        MPRemoteCommandCenter.shared().togglePlayPauseCommand.removeTarget(nil)
+        MPRemoteCommandCenter.shared().nextTrackCommand.removeTarget(nil)
+        MPRemoteCommandCenter.shared().previousTrackCommand.removeTarget(nil)
+        MPRemoteCommandCenter.shared().changePlaybackPositionCommand.removeTarget(nil)
+    }
+
+    /// 注册 Apple TV 遥控器 / 系统「正在播放」面板的媒体命令
+    private func setupRemoteCommands() {
+        let cc = MPRemoteCommandCenter.shared()
+        cc.playCommand.addTarget { [weak self] _ in self?.resume(); return .success }
+        cc.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
+        cc.togglePlayPauseCommand.addTarget { [weak self] _ in self?.toggle(); return .success }
+        cc.nextTrackCommand.addTarget { [weak self] _ in self?.next(); return .success }
+        cc.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); return .success }
+        cc.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            self?.seek(to: e.positionTime)
+            return .success
+        }
+    }
+
+    /// 同步系统「正在播放」信息：遥控器长按播放键弹出的面板、控制中心会显示当前歌曲与拖动进度
+    private func updateNowPlayingInfo() {
+        guard let track = current else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artist.isEmpty ? track.provider.title : track.artist,
+            MPMediaItemPropertyAlbumTitle: track.album,
+            MPMediaItemPropertyPlaybackDuration: duration.isFinite && duration > 0 ? duration : 0,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+        ]
+        if let img = artworkImage {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+        }
+        if let idx = queue.firstIndex(where: { $0.id == track.id }) {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = idx
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = queue.count
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     private func log(_ text: String) {
@@ -285,6 +335,8 @@ final class AudioEngine: ObservableObject {
         lyrics = []
         currentLyricIndex = -1
         artworkImage = nil
+        lastInfoSecond = -2
+        updateNowPlayingInfo()
         log("曲目：\(track.name)｜\(track.item.lowercaseExtension.uppercased())｜\(track.size) 字节｜fs_id=\(track.item.id)")
         Task { @MainActor in
             do {
@@ -309,6 +361,7 @@ final class AudioEngine: ObservableObject {
                 if track.artworkURL == nil, let img = await MetadataService.shared.artwork(for: track),
                    gen == self.playGeneration {
                     self.artworkImage = img
+                    self.updateNowPlayingInfo()
                 }
             } catch {
                 guard gen == self.playGeneration else { return }
@@ -333,6 +386,7 @@ final class AudioEngine: ObservableObject {
         let gen = playGeneration
         if let timeObserver = timeObserver { player?.removeTimeObserver(timeObserver) }
         statusObservation?.invalidate()
+        rateObservation?.invalidate()
         player?.pause()
         let uti = AudioUTI.forExtension(track.item.lowercaseExtension)
         let (asset, loader) = StreamingResourceLoader.makeAsset(
@@ -367,17 +421,38 @@ final class AudioEngine: ObservableObject {
                 }
             }
         }
+        // 遥控器直接控制 AVPlayer 时，同步真实播放状态到 UI 与系统「正在播放」面板
+        rateObservation = p.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
+            DispatchQueue.main.async {
+                guard let self = self, self.player === player, self.playGeneration == gen else { return }
+                if player.timeControlStatus == .failed {
+                    self.isLoading = false
+                    self.isPlaying = false
+                }
+                let realPlaying = (player.timeControlStatus == .playing)
+                if self.isPlaying != realPlaying {
+                    self.isPlaying = realPlaying
+                    self.updateNowPlayingInfo()
+                }
+            }
+        }
         currentTime = 0
         duration = 0
         p.play()
         isPlaying = true
+        updateNowPlayingInfo()
         timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.3, preferredTimescale: 600), queue: .main) { [weak self] time in
             guard let self = self else { return }
             self.currentTime = time.seconds
-            if let d = p.currentItem?.duration.seconds, d.isFinite && d > 0 {
+            if let d = p.currentItem?.duration.seconds, d.isFinite && d > 0, abs(self.duration - d) > 0.5 {
                 self.duration = d
             }
             self.updateLyricIndex()
+            let sec = Int(self.currentTime)
+            if sec != self.lastInfoSecond {
+                self.lastInfoSecond = sec
+                self.updateNowPlayingInfo()
+            }
         }
     }
 
@@ -412,26 +487,48 @@ final class AudioEngine: ObservableObject {
         if idx != currentLyricIndex { currentLyricIndex = idx }
     }
 
-    func toggle() {
+    func pause() {
+        player?.pause()
+        isPlaying = false
+        updateNowPlayingInfo()
+    }
+
+    func resume() {
         guard let player = player else {
             if let t = current { play(t) }
             return
         }
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-        } else {
-            player.play()
-            isPlaying = true
-        }
+        player.play()
+        isPlaying = true
+        updateNowPlayingInfo()
+    }
+
+    func toggle() {
+        if isPlaying { pause() } else { resume() }
     }
 
     func seek(to seconds: Double) {
         guard let player = player else { return }
-        let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        let target = max(0, min(seconds, duration > 0 ? duration : seconds))
+        let time = CMTime(seconds: target, preferredTimescale: 600)
         player.seek(to: time)
-        currentTime = max(0, seconds)
+        currentTime = target
+        lastInfoSecond = -2
         updateLyricIndex()
+        updateNowPlayingInfo()
+    }
+
+    func setShuffle(_ enabled: Bool) {
+        shuffle = enabled
+        updateNowPlayingInfo()
+    }
+
+    func cycleRepeatMode() {
+        let all = RepeatMode.allCases
+        if let idx = all.firstIndex(of: repeatMode) {
+            repeatMode = all[(idx + 1) % all.count]
+        }
+        updateNowPlayingInfo()
     }
 
     func next(auto: Bool = false) {
@@ -446,14 +543,16 @@ final class AudioEngine: ObservableObject {
         }
         if idx >= queue.count {
             if repeatMode == .off && auto {
-                isPlaying = false
-                player?.pause()
+                pause()
                 return
             }
             idx = 0
         }
         if shuffle && queue.count > 1 {
-            idx = Int.random(in: 0..<queue.count)
+            let currentID = current?.id
+            repeat {
+                idx = Int.random(in: 0..<queue.count)
+            } while queue[idx].id == currentID
         }
         play(queue[idx])
     }
@@ -463,7 +562,7 @@ final class AudioEngine: ObservableObject {
         if currentTime > 3 { seek(to: 0); return }
         var idx = 0
         if let c = current, let found = queue.firstIndex(where: { $0.id == c.id }) {
-            idx = max(0, found - 1)
+            idx = found > 0 ? found - 1 : (repeatMode == .off ? 0 : queue.count - 1)
         }
         play(queue[idx])
     }

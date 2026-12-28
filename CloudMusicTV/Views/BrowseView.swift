@@ -3,6 +3,7 @@ import SwiftUI
 struct BrowseView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var router: NavRouter
     @State private var items: [CloudItem] = []
     @State private var current: CloudItem?
     @State private var path: [CloudItem] = []
@@ -64,9 +65,12 @@ struct BrowseView: View {
                                     track: track,
                                     isCurrent: audio.current?.id == track.id,
                                     onPlay: {
-                                        let songs = items.filter { !$0.isDir && $0.isAudio }
-                                            .map { Track.from($0, album: current?.name ?? "") }
-                                        audio.play(track, queue: songs)
+                                        if audio.current?.id != track.id {
+                                            let songs = items.filter { !$0.isDir && $0.isAudio }
+                                                .map { Track.from($0, album: current?.name ?? "") }
+                                            audio.play(track, queue: songs)
+                                        }
+                                        router.showNowPlaying()
                                     },
                                     onFavorite: { _ = TokenStore.shared.toggleFavorite(track) }
                                 )

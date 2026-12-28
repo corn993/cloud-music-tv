@@ -17,9 +17,23 @@ Apple TV (CloudMusicTV-v0.x.ipa)
  ├── 扫描：仅扫描已添加的音乐目录；未添加目录时不扫描全盘
  ├── 封面/歌词：本地同名 .lrc / cover 优先；缺失时走「设置 → 封面与歌词 API」
  │           （内置网易云公开接口，或自定义 URL 模板）
- └── 播放：AVPlayer + AVAssetResourceLoaderDelegate（注入 pan.baidu.com UA、正确设置 UTI/Range）
-           独立全屏播放页：专辑图 + 滚动歌词 + 红字播放诊断
+ ├── 播放：AVPlayer + AVAssetResourceLoaderDelegate（注入 pan.baidu.com UA、正确设置 UTI/Range）
+ │           MPRemoteCommandCenter + MPNowPlayingInfoCenter：遥控器播放/暂停/上下曲/进度拖动
+ └── UI：顶部导航「正在播放 / 曲库 / 目录 / 收藏 / 设置」+ 自定义 tvOS App 图标与 Top Shelf
+           正在播放页：专辑图 + 滚动歌词 + 可拖动进度条 + 红字播放诊断
 ```
+
+### 遥控器操作（v0.6）
+
+| 操作 | 效果 |
+|---|---|
+| 顶部导航选「正在播放」 | 显示当前歌曲、专辑图、滚动歌词与全部控制 |
+| 在曲库/目录/收藏再次点选当前歌曲 | **不重新播放**，直接跳转到「正在播放」页 |
+| 遥控器播放/暂停键 | 播放或暂停当前歌曲（与界面状态实时同步） |
+| 长按播放键呼出系统「正在播放」面板 | 可拖动进度、切上一曲/下一曲，显示当前曲名、歌手、专辑与封面 |
+| 聚焦进度条后滑动触摸板 | 拖动播放进度（也可用 ±15 秒按钮微调） |
+| 左右移动选中「随机」「单曲循环」按钮后点按 | 切换随机播放 / 不循环 → 列表循环 → 单曲循环 |
+| 菜单键 | 从二级/全屏流程返回 |
 
 ## 编译 IPA（GitHub Actions）
 
@@ -45,11 +59,12 @@ Apple TV (CloudMusicTV-v0.x.ipa)
 
 ## 功能
 
-- 百度网盘官方设备码授权，登录成功后可选择并添加音乐目录，仅扫描已添加目录的音频（最多 6 层 / 2000 首）
+- 百度网盘官方设备码授权，登录成功后可选择并添加音乐目录，仅扫描已添加目录的音频（最多 6 层 / 2000 首；未添加目录不扫描全盘）
 - 曲库 / 按目录浏览 / 搜索（搜索框需蓝牙键盘）/ 收藏
 - 播放 / 暂停 / 上一首 / 下一首 / ±15 秒快进退 / 单曲循环 / 列表循环 / 随机播放
 - 支持 mp3、m4a、aac、flac、wav、alac、ogg、opus 等 AVPlayer 可解码格式
-- 专辑封面（目录内 cover.jpg / album.png 或网盘大尺寸缩略图）+ 独立全屏播放页（点歌自动进入）与滚动歌词
+- 专辑封面（目录内 cover.jpg / album.png 或网盘大尺寸缩略图）+ 顶部导航「正在播放」页（点歌自动进入）与滚动歌词
+- 自定义 App 图标（黑胶唱片 + 琥珀音符 + 声波环）与 Top Shelf 顶部货架横幅
 - 歌词：自动匹配歌曲同目录同名 `.lrc`（忽略大小写/空白/序号前缀），支持点击歌词跳转、当前行高亮与渐变滚动
 - 播放诊断：出错时播放页自动显示红字详细日志（HTTP 状态码、errno、UTI、AVError code 等），支持「重试播放」，可直接截图发我定位
 
@@ -74,7 +89,8 @@ CloudMusicTV/
   BaiduOpenPlatform.swift        百度开放平台设备码授权与令牌接口（含应用凭证）
   QRLoginService.swift           百度开放平台设备码二维码与异步轮询
   CloudDriveAPI.swift            百度 xpan 官方文件接口与串流
-  AudioEngine.swift              AVPlayer 队列与自定义请求头串流
+  AudioEngine.swift              AVPlayer 队列、遥控媒体命令与系统播放信息同步
+  Assets.xcassets/               tvOS App 图标与 Top Shelf 横幅
   MetadataService.swift          封面与歌词 API（内置网易云 / 自定义模板）
   Theme.swift                    全局配色与胶囊按钮样式
   Info.plist

@@ -1,56 +1,71 @@
 import SwiftUI
 
-/// 独立全屏播放页（v0.5 新配色）：深空蓝底色 + 青蓝高亮 + 琥珀点缀
+/// 顶部导航「正在播放」页：专辑封面、滚动歌词、可遥控拖动的进度条与全部媒体控制
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
-    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var router: NavRouter
     @State private var showDiagnostics = false
+    @State private var scrubbing: Double?
 
     private var track: Track? { audio.current }
     private var hasError: Bool { audio.errorMessage != nil }
+    private var sliderMax: Double { max(audio.duration, 1) }
+
+    private var progressBinding: Binding<Double> {
+        Binding(
+            get: { scrubbing ?? min(audio.currentTime, sliderMax) },
+            set: { scrubbing = $0 }
+        )
+    }
 
     var body: some View {
         ZStack {
             Theme.backgroundGradient.ignoresSafeArea()
 
-            // 低亮度氛围封面：避免电视反光时文字看不清
+            // 低亮度氛围封面：保留层次但不影响文字对比度
             if let image = audio.artworkImage {
                 Image(uiImage: image).resizable().scaledToFill()
                     .ignoresSafeArea()
-                    .blur(radius: 65)
+                    .blur(radius: 70)
                     .opacity(0.16)
             } else if let s = track?.artworkURL, let url = URL(string: s) {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill()
                             .ignoresSafeArea()
-                            .blur(radius: 65)
+                            .blur(radius: 70)
                             .opacity(0.16)
                     }
                 }
             }
-            Color.black.opacity(0.42).ignoresSafeArea()
+            Color.black.opacity(0.40).ignoresSafeArea()
 
-            VStack(spacing: 24) {
-                // 顶部栏
+            VStack(spacing: 18) {
+                // 顶部状态条
                 HStack {
-                    Button { dismiss() } label: {
-                        Label("返回", systemImage: "chevron.left")
-                    }
-                    .buttonStyle(TVPillButtonStyle())
-
-                    Spacer()
-
                     HStack(spacing: 10) {
                         Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                        Text("正在播放 · \(track?.provider.title ?? "百度网盘")")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundColor(Theme.textSecondary)
+                        Text("正在播放")
+                            .font(.headline)
+                            .foregroundColor(Theme.text)
+                        if let track = track {
+                            Text("· \(track.provider.title)")
+                                .font(.subheadline)
+                                .foregroundColor(Theme.textSecondary)
+                        }
+                        if audio.queue.count > 1, let t = track,
+                           let idx = audio.queue.firstIndex(where: { $0.id == t.id }) {
+                            Text("· 第 \(idx + 1) / \(audio.queue.count) 首")
+                                .font(.caption)
+                                .foregroundColor(Theme.textSecondary)
+                        }
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 8)
                     .background(Theme.surface.opacity(0.8), in: Capsule())
                     .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+
+                    Spacer()
 
                     Button {
                         withAnimation { showDiagnostics.toggle() }
@@ -60,11 +75,16 @@ struct NowPlayingView: View {
                     }
                     .buttonStyle(TVPillButtonStyle())
                     .foregroundColor(hasError ? Theme.danger : Theme.text)
+
+                    Button { router.tab = .library } label: {
+                        Label("找歌曲", systemImage: "music.note.list")
+                    }
+                    .buttonStyle(TVPillButtonStyle())
                 }
 
-                // 主体
-                HStack(alignment: .top, spacing: 48) {
-                    VStack(alignment: .leading, spacing: 22) {
+                // 主体：左封面与曲目信息，右歌词/诊断
+                HStack(alignment: .top, spacing: 44) {
+                    VStack(alignment: .leading, spacing: 18) {
                         ZStack {
                             Theme.card()
                             if let image = audio.artworkImage {
@@ -88,9 +108,9 @@ struct NowPlayingView: View {
                         .frame(width: 360, height: 360)
                         .shadow(color: .black.opacity(0.55), radius: 28, y: 16)
 
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(track?.title ?? "未选择歌曲")
-                                .font(.system(size: 36, weight: .bold))
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(track?.title ?? "尚未选择歌曲")
+                                .font(.system(size: 34, weight: .bold))
                                 .foregroundColor(Theme.text)
                                 .lineLimit(1)
                             Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "未知歌手")
@@ -103,6 +123,14 @@ struct NowPlayingView: View {
                                 .lineLimit(1)
                         }
                         .frame(width: 360, alignment: .leading)
+
+                        HStack(spacing: 10) {
+                            modeBadge(text: audio.shuffle ? "随机播放" : "顺序播放",
+                                      active: audio.shuffle, icon: "shuffle")
+                            modeBadge(text: audio.repeatMode.title,
+                                      active: audio.repeatMode != .off,
+                                      icon: audio.repeatMode == .one ? "repeat.1" : "repeat")
+                        }
 
                         if audio.isLoading {
                             HStack(spacing: 10) {
@@ -124,48 +152,43 @@ struct NowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                // 底部控制区
-                VStack(spacing: 14) {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.textSecondary.opacity(0.22)).frame(height: 8)
-                            Capsule()
-                                .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent],
-                                                     startPoint: .leading, endPoint: .trailing))
-                                .frame(width: max(8, geo.size.width * progress), height: 8)
-                            Circle()
-                                .fill(Theme.text)
-                                .frame(width: 18, height: 18)
-                                .offset(x: max(0, geo.size.width * progress - 9))
-                                .shadow(color: Theme.accent.opacity(0.6), radius: 6)
+                // 底部：可拖动进度条 + 遥控器可聚焦的全部控制按钮
+                VStack(spacing: 12) {
+                    VStack(spacing: 4) {
+                        Slider(value: progressBinding, in: 0...sliderMax, step: 1) { editing in
+                            if !editing {
+                                if let target = scrubbing { audio.seek(to: target) }
+                                scrubbing = nil
+                            }
                         }
-                    }
-                    .frame(height: 18)
+                        .tint(Theme.accent)
+                        .frame(height: 44)
+                        .padding(.horizontal, 12)
 
-                    HStack {
-                        Text(format(audio.currentTime))
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(Theme.textSecondary)
-                        Spacer()
-                        Text(format(audio.duration))
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(Theme.textSecondary)
+                        HStack {
+                            Text(format(scrubbing ?? audio.currentTime))
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(Theme.text)
+                            Spacer()
+                            Text(format(audio.duration))
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(Theme.textSecondary)
+                        }
+                        .padding(.horizontal, 20)
                     }
 
-                    HStack(spacing: 32) {
-                        Button { audio.shuffle.toggle() } label: {
-                            Image(systemName: "shuffle")
-                                .font(.title2)
-                                .foregroundColor(audio.shuffle ? Theme.accent : Theme.textSecondary)
+                    HStack(spacing: 24) {
+                        Button { audio.setShuffle(!audio.shuffle) } label: {
+                            Image(systemName: "shuffle").font(.title2)
                         }
-                        .buttonStyle(TVCircleButtonStyle())
+                        .buttonStyle(TVCircleButtonStyle(active: audio.shuffle))
 
                         Button { audio.previous() } label: {
-                            Image(systemName: "backward.fill").font(.title)
+                            Image(systemName: "backward.fill").font(.title2)
                         }
                         .buttonStyle(TVCircleButtonStyle())
 
-                        Button { audio.seek(to: audio.currentTime - 15) } label: {
+                        Button { audio.seek(to: (scrubbing ?? audio.currentTime) - 15) } label: {
                             Image(systemName: "gobackward.15").font(.title2)
                         }
                         .buttonStyle(TVCircleButtonStyle())
@@ -173,38 +196,48 @@ struct NowPlayingView: View {
                         Button { audio.toggle() } label: {
                             Image(systemName: audio.isLoading ? "ellipsis.circle.fill"
                                   : (audio.isPlaying ? "pause.circle.fill" : "play.circle.fill"))
-                                .font(.system(size: 66))
+                                .font(.system(size: 54))
                         }
                         .buttonStyle(TVCircleButtonStyle(primary: true))
 
-                        Button { audio.seek(to: audio.currentTime + 15) } label: {
+                        Button { audio.seek(to: (scrubbing ?? audio.currentTime) + 15) } label: {
                             Image(systemName: "goforward.15").font(.title2)
                         }
                         .buttonStyle(TVCircleButtonStyle())
 
                         Button { audio.next() } label: {
-                            Image(systemName: "forward.fill").font(.title)
+                            Image(systemName: "forward.fill").font(.title2)
                         }
                         .buttonStyle(TVCircleButtonStyle())
 
-                        Button {
-                            let all = RepeatMode.allCases
-                            if let idx = all.firstIndex(of: audio.repeatMode) {
-                                audio.repeatMode = all[(idx + 1) % all.count]
-                            }
-                        } label: {
+                        Button { audio.cycleRepeatMode() } label: {
                             Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat")
                                 .font(.title2)
-                                .foregroundColor(audio.repeatMode == .off ? Theme.textSecondary : Theme.accent)
                         }
-                        .buttonStyle(TVCircleButtonStyle())
+                        .buttonStyle(TVCircleButtonStyle(active: audio.repeatMode != .off))
                     }
+
+                    Text("遥控器：滑动触摸板拖动进度 · 播放/暂停键控制播放 · 长按播放键可呼出系统播放面板拖动")
+                        .font(.caption2)
+                        .foregroundColor(Theme.textSecondary.opacity(0.85))
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 32)
             }
-            .padding(.horizontal, 64)
-            .padding(.vertical, 36)
+            .padding(.horizontal, 60)
+            .padding(.vertical, 28)
         }
+    }
+
+    private func modeBadge(text: String, active: Bool, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.caption)
+            Text(text).font(.caption.bold())
+        }
+        .foregroundColor(active ? Theme.accent : Theme.textSecondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Theme.surface.opacity(0.75), in: Capsule())
+        .overlay(Capsule().stroke(active ? Theme.accent.opacity(0.55) : Theme.border, lineWidth: 1))
     }
 
     // MARK: - 滚动歌词
@@ -263,7 +296,7 @@ struct NowPlayingView: View {
                                 }
                             }
                             .padding(.horizontal, 32)
-                            .padding(.vertical, 180)
+                            .padding(.vertical, 160)
                         }
                         .mask(
                             LinearGradient(
@@ -281,7 +314,7 @@ struct NowPlayingView: View {
                     }
                 }
             }
-            .frame(height: 460)
+            .frame(height: 430)
         }
     }
 
@@ -343,7 +376,7 @@ struct NowPlayingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .frame(height: 460)
+            .frame(height: 430)
         }
     }
 
@@ -365,11 +398,6 @@ struct NowPlayingView: View {
         return Theme.text.opacity(0.72)
     }
 
-    private var progress: Double {
-        guard audio.duration.isFinite && audio.duration > 0 else { return 0 }
-        return min(1, max(0, audio.currentTime / audio.duration))
-    }
-
     private func format(_ seconds: Double) -> String {
         guard seconds.isFinite && seconds >= 0 else { return "0:00" }
         let s = Int(seconds)
@@ -377,23 +405,30 @@ struct NowPlayingView: View {
     }
 }
 
-/// 圆形媒体控制按钮：聚焦时青蓝发光放大
+/// 圆形媒体控制按钮：聚焦时青蓝发光放大；active 用于随机/循环状态的常亮提示
 struct TVCircleButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var primary = false
+    var compact = false
+    var active = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(Theme.text)
-            .frame(width: primary ? 96 : 60, height: primary ? 96 : 60)
+        let size: CGFloat = primary ? 92 : (compact ? 52 : 62)
+        return configuration.label
+            .foregroundColor(primary ? Color.white : (active ? Theme.accent : Theme.text))
+            .frame(width: size, height: size)
             .background(
                 primary
-                    ? (isFocused ? Theme.accent.opacity(0.9) : Theme.accentDeep.opacity(0.65))
-                    : (isFocused ? Theme.accent.opacity(0.35) : Theme.surface.opacity(0.65)),
+                    ? (isFocused ? Theme.accent : Theme.accentDeep.opacity(0.8))
+                    : (isFocused ? Theme.accent.opacity(0.35)
+                       : (active ? Theme.accent.opacity(0.16) : Theme.surface.opacity(0.7))),
                 in: Circle()
             )
             .overlay(
-                Circle().stroke(isFocused ? Theme.accent : Theme.border, lineWidth: isFocused ? 2.5 : 1)
+                Circle()
+                    .stroke(isFocused ? Theme.accent
+                            : (active ? Theme.accent.opacity(0.65) : Theme.border),
+                            lineWidth: isFocused ? 2.5 : 1)
             )
             .scaleEffect(isFocused ? 1.08 : 1.0)
             .shadow(color: isFocused ? Theme.accent.opacity(0.55) : .clear, radius: 14)
