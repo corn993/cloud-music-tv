@@ -29,7 +29,7 @@ enum ArtworkPalette {
     static func extract(from image: UIImage, cacheKey: String) -> ArtworkColors {
         if let cached = cache.object(forKey: cacheKey as NSString) { return cached.colors }
         let colors = compute(from: image)
-        cache.setObject(Box(colors: colors), forKey: cacheKey as NSString)
+        cache.setObject(Box(colors), forKey: cacheKey as NSString)
         return colors
     }
 
