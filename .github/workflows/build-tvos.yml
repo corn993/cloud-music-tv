@@ -47,7 +47,7 @@ jobs:
       - name: Package IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Build/Products/Release-appletvos/CloudMusicTV.app/Info.plist)
-          IPA_NAME="CloudMusicTV-v${VERSION}.ipa"
+          IPA_NAME="CodaTV-v${VERSION}.ipa"
           echo "IPA_NAME=${IPA_NAME}" >> "$GITHUB_ENV"
           mkdir -p output/Payload
           cp -R build/Build/Products/Release-appletvos/CloudMusicTV.app output/Payload/
