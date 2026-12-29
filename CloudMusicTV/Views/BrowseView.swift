@@ -15,7 +15,7 @@ struct BrowseView: View {
             Theme.backgroundGradient.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Label("目录", systemImage: "folder.fill")
+                    Label("百度网盘", systemImage: "folder.fill")
                         .font(.largeTitle.bold())
                         .foregroundColor(Theme.text)
                     Spacer()

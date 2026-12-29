@@ -1,4 +1,4 @@
-name: Build CloudMusicTV IPA
+name: Build Coda TV IPA
 
 on:
   workflow_dispatch:

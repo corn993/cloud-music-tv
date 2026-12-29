@@ -13,11 +13,22 @@ struct NowPlayingView: View {
 
     private static let idleSeconds: UInt64 = 5
     private var track: Track? { audio.current }
+    private var palette: ArtworkColors {
+        if let image = audio.artworkImage {
+            return ArtworkPalette.extract(from: image, cacheKey: track?.id ?? "current")
+        }
+        return .fallback
+    }
 
     var body: some View {
         ZStack {
-            albumArtBackground
-                .ignoresSafeArea()
+            FluidArtworkBackground(
+                artwork: audio.artworkImage,
+                artworkURL: track?.artworkURL,
+                colors: palette,
+                playing: audio.isPlaying
+            )
+            .ignoresSafeArea()
 
             LyricsStage()
                 .ignoresSafeArea()
@@ -56,47 +67,6 @@ struct NowPlayingView: View {
             withAnimation(.easeInOut(duration: 0.4)) {
                 controlsVisible = false
             }
-        }
-    }
-
-    // MARK: - 背景层：专辑图全屏模糊
-
-    private var albumArtBackground: some View {
-        ZStack {
-            Theme.bgTop
-            Group {
-                if let image = audio.artworkImage {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 90)
-                        .scaleEffect(1.12)
-                        .opacity(0.72)
-                } else if let urlString = track?.artworkURL, let url = URL(string: urlString) {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable()
-                                .scaledToFill()
-                                .blur(radius: 90)
-                                .scaleEffect(1.12)
-                                .opacity(0.72)
-                        } else {
-                            EmptyView()
-                        }
-                    }
-                } else {
-                    Theme.backgroundGradient
-                }
-            }
-            // 暗角与柔和遮罩，保证歌词在任意封面色彩下都清晰
-            LinearGradient(
-                colors: [Color.black.opacity(0.36), Color.black.opacity(0.18), Color.black.opacity(0.52)],
-                startPoint: .top, endPoint: .bottom
-            )
-            RadialGradient(
-                colors: [Color.black.opacity(0.0), Color.black.opacity(0.34)],
-                center: .center, startRadius: 160, endRadius: 1000
-            )
         }
     }
 
@@ -299,12 +269,35 @@ private struct LyricsStage: View {
                 } else {
                     LazyVStack(alignment: .leading, spacing: 20) {
                         ForEach(Array(audio.lyrics.enumerated()), id: \.offset) { index, line in
-                            Text(line.text.isEmpty ? "♪" : line.text)
-                                .font(lineFont(index))
-                                .foregroundColor(lineColor(index))
+                            let content = line.text.isEmpty ? "♪" : line.text
+                            if index == audio.currentLyricIndex {
+                                // Coda 风格逐字渐亮：按当前行内的时间进度从左向右点亮
+                                ZStack(alignment: .leading) {
+                                    Text(content)
+                                        .font(lineFont(index))
+                                        .foregroundColor(.white.opacity(0.42))
+                                    Text(content)
+                                        .font(lineFont(index))
+                                        .foregroundColor(.white)
+                                        .mask(
+                                            GeometryReader { g in
+                                                Rectangle()
+                                                    .frame(width: g.size.width * revealProgress(index),
+                                                           alignment: .leading)
+                                            }
+                                        )
+                                }
                                 .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(index)
+                            } else {
+                                Text(content)
+                                    .font(lineFont(index))
+                                    .foregroundColor(lineColor(index))
+                                    .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .id(index)
+                            }
                         }
                     }
                     .frame(maxWidth: 960, alignment: .leading)
@@ -341,6 +334,15 @@ private struct LyricsStage: View {
         if index == audio.currentLyricIndex { return .white }
         if index < audio.currentLyricIndex { return .white.opacity(0.34) }
         return .white.opacity(0.55)
+    }
+
+    /// 当前行内的逐字渐亮进度（0...1）
+    private func revealProgress(_ index: Int) -> CGFloat {
+        guard audio.lyrics.indices.contains(index) else { return 1 }
+        let start = audio.lyrics[index].time
+        let end = index + 1 < audio.lyrics.count ? audio.lyrics[index + 1].time : start + 4
+        let span = max(0.6, min(end - start, 8))
+        return CGFloat(min(1, max(0, (audio.currentTime - start) / span)))
     }
 }
 
@@ -410,8 +412,8 @@ private struct TVMediaButtonStyle: ButtonStyle {
     }
 }
 
-/// 半透明玻璃小按钮（顶部「曲库」入口）
-private struct TVGlassButtonStyle: ButtonStyle {
+/// 半透明玻璃小按钮（顶部「曲库」入口，供其他视图复用）
+struct TVGlassButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
