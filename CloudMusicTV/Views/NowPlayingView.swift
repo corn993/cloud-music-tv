@@ -296,6 +296,7 @@ private struct DockControls: View {
 }
 
 private struct DockTimeline: View {
+    @EnvironmentObject var audio: AudioEngine
     @ObservedObject private var clock = PlaybackClock.shared
 
     var body: some View {
