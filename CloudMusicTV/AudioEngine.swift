@@ -459,8 +459,6 @@ final class AudioEngine: ObservableObject {
             guard gen == self.playGeneration else { return }
             self.lyrics = LyricParser.parse(text ?? "")
             self.updateLyricIndex()
-            let name = target == "netease" ? "内置网易云" : (target == "custom" ? "自定义 API" : "仅本地歌词")
-            ToastCenter.shared.show("已更换歌词来源：\(name)")
         }
     }
 
