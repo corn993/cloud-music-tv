@@ -17,6 +17,16 @@ final class MetadataService {
     private let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private var lyricCache: [String: String] = [:]
     private var artCache: [String: UIImage] = [:]
+    private var songCache: [String: SongMatch] = [:]
+
+    /// 网易云歌曲匹配结果（含高分辨率专辑封面）
+    private struct SongMatch {
+        let id: String
+        let title: String
+        let artist: String
+        let album: String
+        let coverURL: String?
+    }
 
     private init() {}
 
@@ -30,7 +40,7 @@ final class MetadataService {
         var text: String?
         switch cfg.preset {
         case "netease":
-            if let id = await neteaseSongID(track) {
+            if let match = await matchSong(track), let id = Int(match.id) {
                 text = await neteaseLyric(id)
             }
         case "custom":
@@ -50,8 +60,12 @@ final class MetadataService {
         var image: UIImage?
         switch cfg.preset {
         case "netease":
-            if let id = await neteaseSongID(track), let s = await neteaseCoverURL(id) {
-                image = await loadImage(s)
+            if let match = await matchSong(track), let urlString = match.coverURL {
+                image = await loadImage(urlString)
+                // cloudsearch 偶尔返回失效链接，用 detail 接口再补一次
+                if image == nil, let detailCover = await neteaseDetailCover(match.id) {
+                    image = await loadImage(detailCover)
+                }
             }
         case "custom":
             guard let urlString = fill(cfg.coverAPI, for: track), let url = URL(string: urlString) else { return nil }
@@ -85,33 +99,150 @@ final class MetadataService {
         return UIImage(data: data)
     }
 
-    // MARK: - 内置网易云公开接口
+    // MARK: - 内置网易云公开接口（已实测可用）
 
-    private func neteaseSongID(_ track: Track) async -> String? {
-        let q = "\(track.title) \(track.artist)".trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return nil }
-        let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
-        let url = URL(string: "https://music.163.com/api/search/get/web?s=\(encoded)&type=1&limit=1")!
-        let obj = await requestJSON(url, referer: "https://music.163.com/")
-        if let dict = obj as? [String: Any],
-           let result = dict["result"] as? [String: Any],
-           let songs = result["songs"] as? [[String: Any]],
-           let first = songs.first, let id = first["id"] {
-            return "\(id)"
+    /// 先按「歌名 歌手」搜索并按 歌名/歌手/专辑 精确评分挑最佳匹配；
+    /// 优先 cloudsearch/pc（直接返回 al.picUrl），失败再退回 search/get/web + song/detail。
+    private func matchSong(_ track: Track) async -> SongMatch? {
+        let key = "\(track.id)|\(track.title)|\(track.artist)|\(track.album)"
+        if let cached = songCache[key] { return cached }
+
+        let queries = [track.title + " " + track.artist, track.title].filter {
+            !$0.trimmingCharacters(in: .whitespaces).isEmpty
         }
-        return nil
+        var all: [SongMatch] = []
+        for q in queries {
+            let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+            // 1) cloudsearch/pc：单请求即可拿到 al.picUrl（专辑封面，非歌手占位图）
+            if let url = URL(string: "https://music.163.com/api/cloudsearch/pc?s=\(encoded)&type=1&limit=10"),
+               let obj = await requestJSON(url, referer: "https://music.163.com/"),
+               let songs = cloudSongs(obj) {
+                all.append(contentsOf: songs)
+            }
+            // 2) 旧版 search/get/web
+            if all.isEmpty,
+               let url = URL(string: "https://music.163.com/api/search/get/web?s=\(encoded)&type=1&limit=10"),
+               let obj = await requestJSON(url, referer: "https://music.163.com/"),
+               let songs = webSongs(obj) {
+                all.append(contentsOf: songs)
+            }
+            if !all.isEmpty { break }
+        }
+        guard let best = pickBest(all, for: track) else { return nil }
+        // 旧接口没有封面，走 song/detail 明确取 album.picUrl
+        var match = best
+        if match.coverURL == nil, let detailCover = await neteaseDetailCover(match.id) {
+            match = SongMatch(id: match.id, title: match.title, artist: match.artist,
+                              album: match.album, coverURL: detailCover)
+        }
+        songCache[key] = match
+        return match
     }
 
-    private func neteaseLyric(_ songID: String) async -> String? {
+    private func cloudSongs(_ obj: Any?) -> [SongMatch]? {
+        guard let dict = obj as? [String: Any],
+              let result = dict["result"] as? [String: Any],
+              let songs = result["songs"] as? [[String: Any]] else { return nil }
+        var out: [SongMatch] = []
+        for s in songs {
+            guard let id = s["id"] else { continue }
+            let album = s["al"] as? [String: Any]
+            let artists = (s["ar"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
+            out.append(SongMatch(
+                id: "\(id)",
+                title: s["name"] as? String ?? "",
+                artist: artists.joined(separator: " / "),
+                album: album?["name"] as? String ?? "",
+                coverURL: normalizeCoverURL(album?["picUrl"] as? String)
+            ))
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    private func webSongs(_ obj: Any?) -> [SongMatch]? {
+        guard let dict = obj as? [String: Any],
+              let result = dict["result"] as? [String: Any],
+              let songs = result["songs"] as? [[String: Any]] else { return nil }
+        var out: [SongMatch] = []
+        for s in songs {
+            guard let id = s["id"] else { continue }
+            let album = s["album"] as? [String: Any]
+            let artists = (s["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
+            out.append(SongMatch(
+                id: "\(id)",
+                title: s["name"] as? String ?? "",
+                artist: artists.joined(separator: " / "),
+                album: album?["name"] as? String ?? "",
+                // search/get/web 的 album.picUrl 常为空；不在这里用 artists[].picUrl（那是歌手默认占位图）
+                coverURL: normalizeCoverURL(album?["picUrl"] as? String)
+            ))
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    /// 按 歌名 / 歌手 / 专辑 匹配度打分，避免取到第一条「同名不同专辑」或翻唱
+    private func pickBest(_ candidates: [SongMatch], for track: Track) -> SongMatch? {
+        let wantTitle = norm(track.title)
+        let wantArtist = norm(track.artist)
+        let wantAlbum = norm(track.album)
+        var best: SongMatch?
+        var bestScore = -1
+        for (idx, c) in candidates.enumerated() {
+            let t = norm(c.title)
+            let a = norm(c.artist)
+            let al = norm(c.album)
+            var score = 0
+            if !wantTitle.isEmpty {
+                if t == wantTitle { score += 10 }
+                else if t.contains(wantTitle) || wantTitle.contains(t) { score += 4 }
+            }
+            if !wantArtist.isEmpty {
+                if a == wantArtist || a.contains(wantArtist) || wantArtist.contains(a) { score += 6 }
+            }
+            if !wantAlbum.isEmpty {
+                if al == wantAlbum { score += 5 }
+                else if al.contains(wantAlbum) || wantAlbum.contains(al) { score += 2 }
+            }
+            if c.coverURL != nil { score += 1 }
+            score -= idx  // 同分时保持搜索结果顺序
+            if score > bestScore {
+                bestScore = score
+                best = c
+            }
+        }
+        return best
+    }
+
+    private func norm(_ s: String) -> String {
+        let lower = s.lowercased()
+        return lower.components(separatedBy: .alphanumerics.inverted)
+            .filter { !$0.isEmpty }.joined()
+    }
+
+    /// 统一升级为 https 并请求 512×512 高清封面
+    private func normalizeCoverURL(_ raw: String?) -> String? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              raw.hasPrefix("http"), !raw.contains("6y-UleORITEDbvrOLV0Q8A==") else { return nil }
+        var s = raw
+        if s.hasPrefix("http://") { s = "https://" + s.dropFirst(7) }
+        if s.contains("?") { return s }
+        return s + "?param=512y512"
+    }
+
+    private func neteaseLyric(_ songID: Int) async -> String? {
         let url = URL(string: "https://music.163.com/api/song/lyric?id=\(songID)&lv=1&kv=1&tv=-1")!
         let obj = await requestJSON(url, referer: "https://music.163.com/")
         return firstString(in: obj, keys: ["lyric"], requiresLRC: true)
     }
 
-    private func neteaseCoverURL(_ songID: String) async -> String? {
+    /// 明确从 songs[0].album.picUrl 取专辑图，绝不使用歌手默认图
+    private func neteaseDetailCover(_ songID: String) async -> String? {
         let url = URL(string: "https://music.163.com/api/song/detail/?id=\(songID)&ids=[\(songID)]")!
-        let obj = await requestJSON(url, referer: "https://music.163.com/")
-        return firstString(in: obj, keys: ["picUrl"], requiresHTTP: true)
+        guard let obj = await requestJSON(url, referer: "https://music.163.com/"),
+              let dict = obj as? [String: Any],
+              let songs = dict["songs"] as? [[String: Any]],
+              let album = songs.first?["album"] as? [String: Any] else { return nil }
+        return normalizeCoverURL(album["picUrl"] as? String)
     }
 
     // MARK: - 自定义 URL 模板
@@ -162,7 +293,7 @@ final class MetadataService {
         return try? JSONSerialization.jsonObject(with: data)
     }
 
-    /// 按优先级查找字符串，可按需要限定为 LRC 文本或 http 图片链接
+    /// 按优先级查找字符串，可按需要限定为 LRC 文本或 http 图片链接（用于自定义 API）
     private func firstString(in obj: Any, keys: [String],
                              requiresLRC: Bool = false, requiresHTTP: Bool = false) -> String? {
         for key in keys {
@@ -175,7 +306,6 @@ final class MetadataService {
         return nil
     }
 
-    /// 按 key 递归查找字符串（兼容网易云 lrc.lyric、album.picUrl、自定义 JSON 包装）
     private func findString(_ key: String, in obj: Any) -> String? {
         if let dict = obj as? [String: Any] {
             if let v = dict[key] {

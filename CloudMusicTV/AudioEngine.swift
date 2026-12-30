@@ -247,6 +247,12 @@ final class AudioEngine: ObservableObject {
     @Published var currentLyricIndex: Int = -1
     @Published var artworkImage: UIImage?
 
+    /// 当前正在播放的歌词文本（供曲目信息与迷你信息条展示）
+    var currentLyricText: String {
+        guard lyrics.indices.contains(currentLyricIndex) else { return "" }
+        return lyrics[currentLyricIndex].text
+    }
+
     private var player: AVPlayer?
     private var loader: StreamingResourceLoader?
     private var timeObserver: Any?
@@ -352,27 +358,31 @@ final class AudioEngine: ObservableObject {
                 }
                 guard gen == self.playGeneration else { return }
                 self.startPlayback(realURL: url, headers: headers, track: track)
-                // 本地同名 .lrc 优先；没有时按设置里的歌词 API 获取
-                let local = await self.loadLyricText(for: track)
-                if let local = local, !local.isEmpty {
-                    if gen == self.playGeneration {
-                        self.lyrics = LyricParser.parse(local)
+                // 封面与歌词并行加载，首帧即可显示专辑图，不阻塞播放启动
+                Task { @MainActor in
+                    // 封面：先走封面 API（网易云/自定义，明确取 album.picUrl 高清图），失败时回退网盘缩略图
+                    var img = await MetadataService.shared.artwork(for: track)
+                    if img == nil, let urlString = track.artworkURL {
+                        img = await MetadataService.shared.loadImage(urlString)
+                    }
+                    if let img = img, gen == self.playGeneration {
+                        self.artworkImage = img
+                        self.updateNowPlayingInfo()
+                    }
+                }
+                Task { @MainActor in
+                    // 本地同名 .lrc 优先；没有时按设置里的歌词 API 获取
+                    let local = await self.loadLyricText(for: track)
+                    if let local = local, !local.isEmpty {
+                        if gen == self.playGeneration {
+                            self.lyrics = LyricParser.parse(local)
+                            self.updateLyricIndex()
+                        }
+                    } else if let remote = await MetadataService.shared.lyrics(for: track),
+                              gen == self.playGeneration {
+                        self.lyrics = LyricParser.parse(remote)
                         self.updateLyricIndex()
                     }
-                } else if let remote = await MetadataService.shared.lyrics(for: track),
-                          gen == self.playGeneration {
-                    self.lyrics = LyricParser.parse(remote)
-                    self.updateLyricIndex()
-                }
-                // 封面：先走封面 API（网易云/自定义），失败时回退网盘缩略图
-                // 统一解析成 UIImage 供大封面、背景与取色共用，避免多处以 AsyncImage 各自加载失败
-                var img = await MetadataService.shared.artwork(for: track)
-                if img == nil, let urlString = track.artworkURL {
-                    img = await MetadataService.shared.loadImage(urlString)
-                }
-                if let img = img, gen == self.playGeneration {
-                    self.artworkImage = img
-                    self.updateNowPlayingInfo()
                 }
             } catch {
                 guard gen == self.playGeneration else { return }

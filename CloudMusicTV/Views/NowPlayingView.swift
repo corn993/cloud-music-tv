@@ -1,18 +1,23 @@
 import SwiftUI
 
-/// Apple Music 风格歌词沉浸页：
+/// Apple Music / Coda 风格歌词沉浸页：
 /// - 全屏专辑图模糊 + 封面取色流光背景
-/// - 顶部居中短横条
-/// - 左侧大圆角实体专辑封面，下方歌名、歌手、收藏星标与更多按钮
-/// - 右侧全屏同步大歌词，当前行高亮并逐字渐亮，上下行渐隐，歌词不响应点击跳转
-/// - 底部完整控制 UI（进度条、随机、上下曲、播放/暂停、循环），5 秒无操作自动隐藏，无诊断信息
+/// - 左侧实体专辑封面、歌名、歌手、收藏星标与更多按钮（均可聚焦）
+/// - 右侧大歌词：仅清晰显示「当前句 + 下一句」，已播与未播行用阴影遮罩，整体右移并放大
+/// - 底部完整控制 UI：进度条 + 当前/总时间 + 随机/上下曲/播放暂停/循环，全部在安全区内可聚焦可按下
+/// - 5 秒无操作自动隐藏，无诊断信息
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var router: NavRouter
+    @FocusState private var focus: FocusArea?
     @State private var controlsVisible = true
     @State private var idleTask: Task<Void, Never>?
     @State private var isFavorite = false
     @State private var showMore = false
+
+    enum FocusArea: Hashable {
+        case favorite, more, shuffle, previous, playPause, next, repeatMode, seek
+    }
 
     private static let idleSeconds: UInt64 = 5
     private var track: Track? { audio.current }
@@ -24,7 +29,7 @@ struct NowPlayingView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             FluidArtworkBackground(
                 artwork: audio.artworkImage,
                 artworkURL: track?.artworkURL,
@@ -33,34 +38,34 @@ struct NowPlayingView: View {
             )
             .ignoresSafeArea()
 
-            // Apple Music 式柔和压暗，保证任意封面色彩下歌词与曲目信息清晰
             Color.black.opacity(0.30)
                 .ignoresSafeArea()
+                .onTapGesture { wakeUI() }
 
             mainStage
                 .ignoresSafeArea()
 
-            // 底部控制浮层（5 秒自动淡出）
+            // 底部控制浮层：只占用自身区域，绝不用全屏透明层挡住上方按钮的焦点与点击
             overlayUI
+                .frame(maxWidth: .infinity, alignment: .bottom)
 
             if showMore {
                 moreMenu
             }
         }
-        .focusable()
-        .onMoveCommand { _ in wakeUI() }
-        .onTapGesture { wakeUI() }
         .onAppear {
             audio.onRemoteInteraction = { self.wakeUI() }
             syncFavorite()
             wakeUI()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                if self.focus == nil { self.focus = .playPause }
+            }
         }
         .onDisappear {
             idleTask?.cancel()
             idleTask = nil
             audio.onRemoteInteraction = nil
         }
-        // 播放状态变化（含遥控器控制）唤醒控制 UI，歌词滚动等自动变化不唤醒
         .onChange(of: audio.isPlaying) { _, _ in wakeUI() }
         .onChange(of: audio.current?.id) { _, _ in
             syncFavorite()
@@ -68,6 +73,10 @@ struct NowPlayingView: View {
         }
         .onChange(of: audio.shuffle) { _, _ in wakeUI() }
         .onChange(of: audio.repeatMode) { _, _ in wakeUI() }
+        // 遥控器移动焦点时保持 UI 常亮
+        .onChange(of: focus) { _, newValue in
+            if newValue != nil { wakeUI() }
+        }
     }
 
     // MARK: - 自动隐藏
@@ -77,12 +86,18 @@ struct NowPlayingView: View {
         withAnimation(.easeOut(duration: 0.22)) {
             controlsVisible = true
         }
+        if focus == nil && !showMore {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                if self.focus == nil && !self.showMore { self.focus = .playPause }
+            }
+        }
         idleTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: Self.idleSeconds * 1_000_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.4)) {
                 controlsVisible = false
                 showMore = false
+                focus = nil
             }
         }
     }
@@ -107,15 +122,19 @@ struct NowPlayingView: View {
 
             Spacer(minLength: 0)
 
-            HStack(alignment: .center, spacing: 72) {
+            HStack(alignment: .center, spacing: 36) {
                 trackColumn
-                    .frame(width: 560, alignment: .leading)
+                    .frame(width: 540, alignment: .leading)
 
                 LyricsStage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // 歌词整体往右一点
+                    .padding(.leading, 44)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 96)
+            .padding(.horizontal, 80)
+            // 给底部进度条/时间/控制按钮留足空间，避免被电视边缘裁掉
+            .padding(.bottom, 215)
 
             Spacer(minLength: 0)
         }
@@ -124,7 +143,7 @@ struct NowPlayingView: View {
 
     /// 左侧：实体大封面 + 歌名/歌手 + 收藏/更多
     private var trackColumn: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 20) {
             bigArtwork
 
             VStack(alignment: .leading, spacing: 6) {
@@ -149,9 +168,9 @@ struct NowPlayingView: View {
                 } label: {
                     Image(systemName: isFavorite ? "star.fill" : "star")
                         .font(.system(size: 26, weight: .semibold))
-                        .foregroundColor(isFavorite ? Theme.accent : .white)
                 }
-                .buttonStyle(TVStageIconButtonStyle())
+                .buttonStyle(TVStageIconButtonStyle(focused: focus == .favorite))
+                .focused($focus, equals: .favorite)
 
                 Button {
                     showMore.toggle()
@@ -159,14 +178,14 @@ struct NowPlayingView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 26, weight: .bold))
-                        .foregroundColor(.white)
                 }
-                .buttonStyle(TVStageIconButtonStyle())
+                .buttonStyle(TVStageIconButtonStyle(focused: focus == .more))
+                .focused($focus, equals: .more)
             }
         }
     }
 
-    /// Apple Music 实体封面卡片：不透明深色底 + 圆角封面 + 高光描边与投影，不会透出背景
+    /// Apple Music 实体封面卡片：优先显示高清专辑图（album.picUrl），不透明深色底 + 高光描边投影
     private var bigArtwork: some View {
         ZStack {
             LinearGradient(
@@ -275,86 +294,92 @@ struct NowPlayingView: View {
     // MARK: - 控制层（5 秒无操作自动淡出）
 
     private var overlayUI: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            bottomControls
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .ignoresSafeArea()
-        .opacity(controlsVisible ? 1 : 0)
-        .disabled(!controlsVisible)
-        .allowsHitTesting(controlsVisible)
-        .animation(.easeInOut(duration: 0.35), value: controlsVisible)
+        bottomControls
+            .opacity(controlsVisible ? 1 : 0)
+            .disabled(!controlsVisible)
+            .allowsHitTesting(controlsVisible)
+            .animation(.easeInOut(duration: 0.35), value: controlsVisible)
     }
 
     private var bottomControls: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             // 控制按钮行（Apple Music 标准顺序：随机 / 上一曲 / 播放暂停 / 下一曲 / 循环）
-            HStack(spacing: 44) {
+            HStack(spacing: 48) {
                 Button { audio.setShuffle(!audio.shuffle) } label: {
                     Image(systemName: "shuffle")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(audio.shuffle ? Theme.accent : .white.opacity(0.9))
+                        .foregroundColor(focus == .shuffle ? .black
+                                         : (audio.shuffle ? Theme.accent : .white.opacity(0.9)))
                 }
-                .buttonStyle(TVMediaButtonStyle(active: audio.shuffle))
+                .buttonStyle(TVMediaButtonStyle(focused: focus == .shuffle, active: audio.shuffle))
+                .focused($focus, equals: .shuffle)
 
                 Button { audio.previous() } label: {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 30))
-                        .foregroundColor(.white)
+                        .foregroundColor(focus == .previous ? .black : .white)
                 }
-                .buttonStyle(TVMediaButtonStyle())
+                .buttonStyle(TVMediaButtonStyle(focused: focus == .previous))
+                .focused($focus, equals: .previous)
 
                 Button { audio.toggle() } label: {
                     Image(systemName: audio.isLoading ? "ellipsis" : (audio.isPlaying ? "pause.fill" : "play.fill"))
                         .font(.system(size: 40))
-                        .foregroundColor(.white)
+                        .foregroundColor(focus == .playPause ? .black : .white)
                 }
-                .buttonStyle(TVMediaButtonStyle(primary: true))
+                .buttonStyle(TVMediaButtonStyle(focused: focus == .playPause, primary: true))
+                .focused($focus, equals: .playPause)
 
                 Button { audio.next() } label: {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 30))
-                        .foregroundColor(.white)
+                        .foregroundColor(focus == .next ? .black : .white)
                 }
-                .buttonStyle(TVMediaButtonStyle())
+                .buttonStyle(TVMediaButtonStyle(focused: focus == .next))
+                .focused($focus, equals: .next)
 
                 Button { audio.cycleRepeatMode() } label: {
                     Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(audio.repeatMode != .off ? Theme.accent : .white.opacity(0.9))
+                        .foregroundColor(focus == .repeatMode ? .black
+                                         : (audio.repeatMode != .off ? Theme.accent : .white.opacity(0.9)))
                 }
-                .buttonStyle(TVMediaButtonStyle(active: audio.repeatMode != .off))
+                .buttonStyle(TVMediaButtonStyle(focused: focus == .repeatMode, active: audio.repeatMode != .off))
+                .focused($focus, equals: .repeatMode)
             }
             .frame(maxWidth: .infinity)
             .layoutPriority(1)
 
-            // 进度条（时间标签固定不换行）
+            // 进度条 + 当前时间 / 总时间（固定在最下方安全区内，确保完整可见）
             HStack(spacing: 18) {
                 Text(format(audio.currentTime))
                     .font(.system(size: 20, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.82))
+                    .foregroundColor(.white.opacity(0.92))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: 82, alignment: .trailing)
                 TVSeekBar(step: 5, onInteract: { self.wakeUI() })
                     .frame(maxWidth: 1240)
+                    .focused($focus, equals: .seek)
                 Text(format(audio.duration))
                     .font(.system(size: 20, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.62))
+                    .foregroundColor(.white.opacity(0.70))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: 82, alignment: .leading)
             }
+            .padding(.horizontal, 12)
         }
         .padding(.horizontal, 96)
-        .padding(.top, 24)
-        .padding(.bottom, 26)
+        .padding(.top, 22)
+        // 加大底部留白，避开电视 overscan 裁切
+        .padding(.bottom, 58)
         .background(
             LinearGradient(
-                colors: [Color.clear, Color.black.opacity(0.22), Color.black.opacity(0.68)],
+                colors: [Color.clear, Color.black.opacity(0.25), Color.black.opacity(0.72)],
                 startPoint: .top, endPoint: .bottom
             )
+            .ignoresSafeArea(edges: .bottom)
         )
     }
 
@@ -365,94 +390,108 @@ struct NowPlayingView: View {
     }
 }
 
-/// 全屏大歌词：Apple Music 式大字高亮 + 逐字渐亮，上下渐隐，点击歌词不跳转
+/// 右侧大歌词：只清晰显示「当前句 + 下一句」，已播 / 未播行用暗色 + 阴影遮罩；字体放大
 private struct LyricsStage: View {
     @EnvironmentObject var audio: AudioEngine
 
+    private var idx: Int { audio.currentLyricIndex }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                if audio.lyrics.isEmpty {
-                    VStack(spacing: 18) {
-                        Image(systemName: "music.quarternote.3")
-                            .font(.system(size: 64))
-                            .foregroundColor(.white.opacity(0.28))
-                        Text(audio.current?.title ?? "准备播放")
-                            .font(.system(size: 36, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.72))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 600)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 34) {
-                        ForEach(Array(audio.lyrics.enumerated()), id: \.offset) { index, line in
-                            let content = line.text.isEmpty ? "♪" : line.text
-                            if index == audio.currentLyricIndex {
-                                // Coda 风格逐字渐亮：按当前行内的时间进度从左向右点亮
-                                ZStack(alignment: .leading) {
-                                    Text(content)
-                                        .font(lineFont(index))
-                                        .foregroundColor(.white.opacity(0.48))
-                                    Text(content)
-                                        .font(lineFont(index))
-                                        .foregroundColor(.white)
-                                        .mask(
-                                            GeometryReader { g in
-                                                Rectangle()
-                                                    .frame(width: g.size.width * revealProgress(index),
-                                                           alignment: .leading)
-                                            }
-                                        )
-                                }
-                                .shadow(color: .black.opacity(0.45), radius: 10, y: 2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(index)
-                            } else {
-                                Text(content)
-                                    .font(lineFont(index))
-                                    .foregroundColor(lineColor(index))
-                                    .shadow(color: .black.opacity(0.45), radius: 10, y: 2)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id(index)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 320)
+        ZStack(alignment: .topLeading) {
+            if audio.lyrics.isEmpty {
+                VStack(spacing: 18) {
+                    Image(systemName: "music.quarternote.3")
+                        .font(.system(size: 64))
+                        .foregroundColor(.white.opacity(0.28))
+                    Text(audio.current?.title ?? "准备播放")
+                        .font(.system(size: 42, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.72))
+                        .lineLimit(1)
                 }
-            }
-            // 中心段完全不透明，仅上下边缘渐隐，避免整体被压暗
-            .mask(
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                VStack(alignment: .leading, spacing: 26) {
+                    slot(-1)
+                    slot(0)
+                    slot(1)
+                    slot(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(.easeInOut(duration: 0.3), value: audio.currentLyricIndex)
+                .offset(y: -16)
+
+                // 已播歌词顶部阴影遮罩
                 LinearGradient(
-                    colors: [.clear, .black, .black, .clear],
+                    colors: [Color.black.opacity(0.88), Color.black.opacity(0.35), Color.clear],
                     startPoint: .top, endPoint: .bottom
                 )
-            )
-            .onChange(of: audio.currentLyricIndex) { _, idx in
-                guard idx >= 0 else { return }
-                withAnimation(.easeInOut(duration: 0.4)) {
-                    proxy.scrollTo(idx, anchor: .center)
-                }
+                .frame(height: 120)
+                .allowsHitTesting(false)
+
+                // 未播歌词底部阴影遮罩
+                LinearGradient(
+                    colors: [Color.clear, Color.black.opacity(0.45), Color.black.opacity(0.90)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 150)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .allowsHitTesting(false)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
     }
 
-    private func lineFont(_ index: Int) -> Font {
-        let distance = abs(index - audio.currentLyricIndex)
-        switch distance {
-        case 0: return .system(size: 78, weight: .bold)
-        case 1: return .system(size: 54, weight: .semibold)
-        case 2: return .system(size: 42, weight: .medium)
-        default: return .system(size: 36, weight: .regular)
-        }
-    }
-
-    private func lineColor(_ index: Int) -> Color {
-        let distance = abs(index - audio.currentLyricIndex)
-        switch distance {
-        case 1: return .white.opacity(0.42)
-        case 2: return .white.opacity(0.28)
-        default: return .white.opacity(0.18)
+    @ViewBuilder
+    private func slot(_ offset: Int) -> some View {
+        let i = idx + offset
+        if audio.lyrics.indices.contains(i) {
+            let content = audio.lyrics[i].text.isEmpty ? "♪" : audio.lyrics[i].text
+            switch offset {
+            case 0:
+                // 当前句：96pt 粗白 + 逐字渐亮
+                ZStack(alignment: .leading) {
+                    Text(content)
+                        .font(.system(size: 96, weight: .bold))
+                        .foregroundColor(.white.opacity(0.42))
+                    Text(content)
+                        .font(.system(size: 96, weight: .bold))
+                        .foregroundColor(.white)
+                        .mask(
+                            GeometryReader { g in
+                                Rectangle()
+                                    .frame(width: g.size.width * revealProgress(i), alignment: .leading)
+                            }
+                        )
+                }
+                .lineLimit(2)
+                .shadow(color: .black.opacity(0.55), radius: 12, y: 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id("current")
+            case 1:
+                // 下一句：68pt 半亮
+                Text(content)
+                    .font(.system(size: 68, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.72))
+                    .lineLimit(2)
+                    .shadow(color: .black.opacity(0.5), radius: 10, y: 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id("next")
+            default:
+                // 已播 / 未播：压暗 + 虚化，被上下阴影遮罩覆盖
+                Text(content)
+                    .font(.system(size: 44, weight: .regular))
+                    .foregroundColor(.white.opacity(0.16))
+                    .blur(radius: 2)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id("far-\(offset)")
+            }
+        } else {
+            Text(" ")
+                .font(.system(size: offset == 0 ? 96 : (offset == 1 ? 68 : 44)))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id("empty-\(offset)")
         }
     }
 
@@ -481,19 +520,19 @@ struct TVSeekBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.24))
-                    .frame(height: isFocused ? 8 : 6)
-                Capsule().fill(Color.white)
-                    .frame(width: max(6, geo.size.width * progress), height: isFocused ? 8 : 6)
+                Capsule().fill(Color.white.opacity(0.28))
+                    .frame(height: isFocused ? 10 : 7)
+                Capsule().fill(isFocused ? Theme.accent : Color.white)
+                    .frame(width: max(7, geo.size.width * progress), height: isFocused ? 10 : 7)
                 Circle().fill(Color.white)
-                    .frame(width: isFocused ? 20 : 0, height: isFocused ? 20 : 0)
-                    .offset(x: max(0, geo.size.width * progress - (isFocused ? 10 : 0)))
+                    .frame(width: isFocused ? 22 : 0, height: isFocused ? 22 : 0)
+                    .offset(x: max(0, geo.size.width * progress - (isFocused ? 11 : 0)))
                     .shadow(color: .black.opacity(0.45), radius: 5)
             }
-            .frame(height: 36, alignment: .center)
+            .frame(height: 40, alignment: .center)
             .contentShape(Rectangle())
         }
-        .frame(height: 36)
+        .frame(height: 40)
         .focusable()
         .onMoveCommand { dir in
             switch dir {
@@ -508,7 +547,10 @@ struct TVSeekBar: View {
 
 /// 封面下方星标 / 更多小按钮：聚焦白底黑图标
 private struct TVStageIconButtonStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isFocused) private var envFocused
+    var focused: Bool = false
+
+    private var isFocused: Bool { envFocused || focused }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -525,28 +567,31 @@ private struct TVStageIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Apple Music 风格媒体控制按钮：聚焦时柔和玻璃高亮，无圆圈描边
+/// Apple Music 风格媒体控制按钮：聚焦时白色高亮 + 黑色图标，无圆圈描边
 private struct TVMediaButtonStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isFocused) private var envFocused
+    var focused: Bool = false
     var primary = false
     var active = false
 
+    private var isFocused: Bool { envFocused || focused }
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, primary ? 28 : 18)
+            .padding(.horizontal, primary ? 28 : 20)
             .padding(.vertical, primary ? 14 : 12)
             .background(
                 RoundedRectangle(cornerRadius: 16)
-                    .fill(isFocused ? Color.white.opacity(0.24)
-                          : (active ? Theme.accent.opacity(0.14) : Color.white.opacity(0.06)))
+                    .fill(isFocused ? Color.white
+                          : (active ? Theme.accent.opacity(0.20) : Color.white.opacity(0.08)))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(isFocused ? Color.white.opacity(0.65) : Color.clear,
-                            lineWidth: isFocused ? 1.5 : 0)
+                    .stroke(isFocused ? Color.white : (active ? Theme.accent.opacity(0.45) : Color.clear),
+                            lineWidth: isFocused ? 2 : 1)
             )
-            .scaleEffect(isFocused ? 1.1 : 1.0)
-            .shadow(color: isFocused ? Color.black.opacity(0.35) : .clear, radius: 10)
+            .scaleEffect(isFocused ? 1.12 : 1.0)
+            .shadow(color: isFocused ? Color.black.opacity(0.4) : .clear, radius: 12)
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
