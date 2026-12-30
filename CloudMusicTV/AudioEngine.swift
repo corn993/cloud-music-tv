@@ -232,7 +232,8 @@ final class AudioEngine: ObservableObject {
 
     @Published var current: Track?
     @Published var isPlaying = false
-    @Published var currentTime: Double = 0
+    /// 播放时间由 PlaybackClock 单独以 10Hz 发布，此处不作为 @Published 以免整页重建
+    var currentTime: Double = 0
     @Published var duration: Double = 0
     @Published var queue: [Track] = []
     @Published var shuffle = false
@@ -242,10 +243,20 @@ final class AudioEngine: ObservableObject {
     @Published var diagnosticLog: [String] = []
     @Published var isLoading = false
     @Published var lyrics: [LyricLine] = []
-    @Published var currentLyricIndex: Int = -1
+    var currentLyricIndex: Int = -1
     @Published var artworkImage: UIImage?
     /// 根据文件大小与时长估算的码率（kbps）
     @Published var bitrateKbps: Int = 0
+
+    private func setCurrentTime(_ value: Double) {
+        currentTime = value
+        PlaybackClock.shared.currentTime = value
+    }
+
+    private func setLyricIndex(_ value: Int) {
+        currentLyricIndex = value
+        PlaybackClock.shared.lyricIndex = value
+    }
 
     /// 当前正在播放的歌词文本（供曲目信息与迷你信息条展示）
     var currentLyricText: String {
@@ -358,10 +369,10 @@ final class AudioEngine: ObservableObject {
         isLoading = true
         isPlaying = false
         current = track
-        currentTime = 0
+        setCurrentTime(0)
         duration = 0
         lyrics = []
-        currentLyricIndex = -1
+        setLyricIndex(-1)
         artworkImage = nil
         bitrateKbps = 0
         lastInfoSecond = -2
@@ -469,7 +480,7 @@ final class AudioEngine: ObservableObject {
                 }
             }
         }
-        currentTime = 0
+        setCurrentTime(0)
         duration = 0
         p.play()
         isPlaying = true
@@ -477,7 +488,7 @@ final class AudioEngine: ObservableObject {
         // 10Hz 刷新：进度条与歌词逐字渐亮更顺滑，同时避免 60Hz 带来的 SwiftUI 重绘压力
         timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] time in
             guard let self = self else { return }
-            self.currentTime = time.seconds
+            self.setCurrentTime(time.seconds)
             if let d = p.currentItem?.duration.seconds, d.isFinite && d > 0, abs(self.duration - d) > 0.5 {
                 self.duration = d
                 self.updateBitrate()
@@ -522,7 +533,7 @@ final class AudioEngine: ObservableObject {
     }
 
     private func updateLyricIndex() {
-        guard !lyrics.isEmpty else { currentLyricIndex = -1; return }
+        guard !lyrics.isEmpty else { setLyricIndex(-1); return }
         // 二分查找，10Hz 刷新时开销可忽略
         let target = currentTime + 0.15
         var lo = 0, hi = lyrics.count - 1, idx = -1
@@ -535,7 +546,7 @@ final class AudioEngine: ObservableObject {
                 hi = mid - 1
             }
         }
-        if idx != currentLyricIndex { currentLyricIndex = idx }
+        if idx != currentLyricIndex { setLyricIndex(idx) }
     }
 
     func pause() {
@@ -563,7 +574,7 @@ final class AudioEngine: ObservableObject {
         let target = max(0, min(seconds, duration > 0 ? duration : seconds))
         let time = CMTime(seconds: target, preferredTimescale: 600)
         player.seek(to: time)
-        currentTime = target
+        setCurrentTime(target)
         lastInfoSecond = -2
         updateLyricIndex()
         updateNowPlayingInfo()

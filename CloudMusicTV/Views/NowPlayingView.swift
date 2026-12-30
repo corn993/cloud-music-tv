@@ -296,11 +296,11 @@ private struct DockControls: View {
 }
 
 private struct DockTimeline: View {
-    @EnvironmentObject var audio: AudioEngine
+    @ObservedObject private var clock = PlaybackClock.shared
 
     var body: some View {
         HStack(spacing: 18) {
-            Text(format(audio.currentTime))
+            Text(format(clock.currentTime))
                 .font(.system(size: 20, weight: .medium).monospacedDigit())
                 .foregroundColor(.white.opacity(0.94))
                 .lineLimit(1)
@@ -364,8 +364,9 @@ private struct DockButtonStyle: ButtonStyle {
 /// 右侧大歌词：纯文字悬浮在专辑流光背景上；当前句独立子视图，逐字渐亮不卡顿
 private struct LyricsStage: View {
     @EnvironmentObject var audio: AudioEngine
+    @ObservedObject private var clock = PlaybackClock.shared
 
-    private var idx: Int { audio.currentLyricIndex }
+    private var idx: Int { clock.lyricIndex }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -428,6 +429,7 @@ private struct LyricsStage: View {
 /// 当前歌词行：唯一订阅 currentTime 的歌词子视图，只重绘这一行
 private struct CurrentLyricLine: View {
     @EnvironmentObject var audio: AudioEngine
+    @ObservedObject private var clock = PlaybackClock.shared
     let index: Int
 
     private var content: String {
@@ -441,7 +443,7 @@ private struct CurrentLyricLine: View {
         let start = audio.lyrics[index].time
         let end = index + 1 < audio.lyrics.count ? audio.lyrics[index + 1].time : start + 4
         let span = max(0.6, min(end - start, 8))
-        return CGFloat(min(1, max(0, (audio.currentTime - start) / span)))
+        return CGFloat(min(1, max(0, (clock.currentTime - start) / span)))
     }
 
     var body: some View {
@@ -474,12 +476,13 @@ private struct CurrentLyricLine: View {
 /// tvOS 可聚焦进度条：Slider 在 tvOS 不受支持，使用 focusable + onMoveCommand
 struct TVSeekBar: View {
     @EnvironmentObject var audio: AudioEngine
+    @ObservedObject private var clock = PlaybackClock.shared
     @Environment(\.isFocused) private var isFocused
     var step: Double = 5
 
     private var progress: Double {
         guard audio.duration.isFinite && audio.duration > 0 else { return 0 }
-        return min(1, max(0, audio.currentTime / audio.duration))
+        return min(1, max(0, clock.currentTime / audio.duration))
     }
 
     var body: some View {

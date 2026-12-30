@@ -109,7 +109,7 @@ struct RootView: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    Text(audio.isLoading ? "加载中…" : timeString(audio.currentTime))
+                    MiniPlayerTime(isLoading: audio.isLoading)
                         .font(.caption.monospacedDigit())
                         .foregroundColor(Theme.textSecondary)
                     Image(systemName: "chevron.up")
@@ -131,6 +131,24 @@ struct RootView: View {
     }
 
     func timeString(_ seconds: Double) -> String {
+        guard seconds.isFinite && seconds >= 0 else { return "0:00" }
+        let s = Int(seconds)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// 独立订阅 10Hz 时钟，避免 RootView 因时间刷新重建整个 TabView
+private struct MiniPlayerTime: View {
+    @ObservedObject private var clock = PlaybackClock.shared
+    let isLoading: Bool
+
+    var body: some View {
+        Text(isLoading ? "加载中…" : RootView.timeLabel(clock.currentTime))
+    }
+}
+
+extension RootView {
+    static func timeLabel(_ seconds: Double) -> String {
         guard seconds.isFinite && seconds >= 0 else { return "0:00" }
         let s = Int(seconds)
         return String(format: "%d:%02d", s / 60, s % 60)
