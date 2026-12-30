@@ -14,6 +14,7 @@ struct NowPlayingView: View {
     @FocusState private var menuFocus: MoreMenuFocus?
     @State private var isFavorite = false
     @State private var showMore = false
+    @State private var showQueue = false
 
     private var track: Track? { audio.current }
     private var palette: ArtworkColors {
@@ -27,30 +28,33 @@ struct NowPlayingView: View {
         ZStack {
             darkBackdrop
 
-            HStack(alignment: .center, spacing: 72) {
+            HStack(alignment: .top, spacing: 96) {
                 leftColumn
-                    .frame(width: 470, alignment: .leading)
+                    .frame(width: 560, alignment: .leading)
 
                 LyricsStage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 90)
+            .disabled(showMore || showQueue)
+            .padding(.horizontal, 80)
             .padding(.top, 100)
-            .padding(.bottom, 40)
+            .padding(.bottom, 30)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if showMore {
                 moreMenu
             }
+            if showQueue {
+                queueMenu
+            }
         }
         .onAppear { syncFavorite() }
         .onChange(of: audio.current?.id) { _, _ in syncFavorite() }
         .onChange(of: showMore) { _, showing in
-            if showing {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    self.menuFocus = .close
-                }
-            }
+            if showing { menuFocus = .close }
+        }
+        .onChange(of: showQueue) { _, showing in
+            if showing { menuFocus = .close }
         }
     }
 
@@ -81,17 +85,17 @@ struct NowPlayingView: View {
     // MARK: - 左栏：封面 + 信息 + 进度 + 控制
 
     private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 28) {
             bigArtwork
 
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 7) {
                     Text(track?.title ?? "未播放")
-                        .font(.system(size: 25, weight: .bold))
+                        .font(.system(size: 31, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                     Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "未知歌手")
-                        .font(.system(size: 17, weight: .regular))
+                        .font(.system(size: 20, weight: .regular))
                         .foregroundColor(.white.opacity(0.62))
                         .lineLimit(1)
                 }
@@ -103,13 +107,19 @@ struct NowPlayingView: View {
                     }
                 } label: {
                     Image(systemName: isFavorite ? "star.fill" : "star")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                 }
                 .buttonStyle(SmallCircleButtonStyle())
 
-                Button { showMore.toggle() } label: {
+                Button { showQueue = true } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 18, weight: .semibold))
+                }
+                .buttonStyle(SmallCircleButtonStyle())
+
+                Button { showMore = true } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                 }
                 .buttonStyle(SmallCircleButtonStyle())
             }
@@ -126,19 +136,19 @@ struct NowPlayingView: View {
                 colors: [Color(white: 0.18), Color(white: 0.07)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
 
             if let image = audio.artworkImage {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
             } else if let urlString = track?.artworkURL, let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable()
                             .scaledToFill()
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
                     } else {
                         artPlaceholder
                     }
@@ -147,9 +157,9 @@ struct NowPlayingView: View {
                 artPlaceholder
             }
         }
-        .frame(width: 400, height: 400)
+        .frame(width: 500, height: 500)
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: 18)
                 .stroke(Color.white.opacity(0.10), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 26, y: 14)
@@ -162,24 +172,25 @@ struct NowPlayingView: View {
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             Image(systemName: "music.note")
-                .font(.system(size: 76, weight: .light))
+                .font(.system(size: 92, weight: .light))
                 .foregroundColor(.white.opacity(0.55))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     // MARK: - 更多操作面板
 
     private var moreMenu: some View {
         ZStack {
-            Color.black.opacity(0.30)
-                .ignoresSafeArea()
-                .onTapGesture { showMore = false }
+            Button { showMore = false } label: {
+                Color.black.opacity(0.42).ignoresSafeArea()
+            }
+            .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(track?.title ?? "未播放")
-                        .font(.headline)
+                        .font(.title3.weight(.bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                     Spacer()
@@ -189,8 +200,9 @@ struct NowPlayingView: View {
                     }
                     .buttonStyle(TVPillButtonStyle(compact: true))
                     .focused($menuFocus, equals: .close)
+                    .onAppear { menuFocus = .close }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, 10)
 
                 Button {
                     if let current = track {
@@ -208,6 +220,17 @@ struct NowPlayingView: View {
 
                 Button {
                     showMore = false
+                    showQueue = true
+                } label: {
+                    Label("查看播放列表", systemImage: "list.bullet")
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(TVPillButtonStyle())
+                .focused($menuFocus, equals: .library)
+
+                Button {
+                    showMore = false
                     router.tab = .library
                 } label: {
                     Label("前往曲库", systemImage: "music.note.list")
@@ -215,7 +238,6 @@ struct NowPlayingView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(TVPillButtonStyle())
-                .focused($menuFocus, equals: .library)
 
                 if let album = track?.album, !album.isEmpty {
                     Text("专辑：\(album)")
@@ -224,10 +246,73 @@ struct NowPlayingView: View {
                         .padding(.top, 6)
                 }
             }
-            .padding(26)
-            .frame(width: 460)
+            .padding(28)
+            .frame(width: 520)
             .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.16), lineWidth: 1))
+            .onAppear { menuFocus = .close }
+        }
+    }
+
+    /// 播放列表面板：显示当前队列，点选任一曲目立即播放
+    private var queueMenu: some View {
+        ZStack {
+            Button { showQueue = false } label: {
+                Color.black.opacity(0.42).ignoresSafeArea()
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("播放列表（\(audio.queue.count) 首）")
+                        .font(.title3.weight(.bold))
+                        .foregroundColor(.white)
+                    Spacer()
+                    Button { showQueue = false } label: {
+                        Label("返回", systemImage: "chevron.left")
+                            .foregroundColor(.white)
+                    }
+                    .buttonStyle(TVPillButtonStyle(compact: true))
+                    .focused($menuFocus, equals: .close)
+                    .onAppear { menuFocus = .close }
+                }
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(audio.queue) { item in
+                            Button {
+                                audio.play(item, queue: audio.queue)
+                                showQueue = false
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: item.id == track?.id ? "waveform" : "music.note")
+                                        .foregroundColor(item.id == track?.id ? Theme.accent : .white.opacity(0.6))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title)
+                                            .font(.body.weight(item.id == track?.id ? .bold : .regular))
+                                            .foregroundColor(item.id == track?.id ? Theme.accent : .white)
+                                            .lineLimit(1)
+                                        Text(item.artist.isEmpty ? item.album : item.artist)
+                                            .font(.caption)
+                                            .foregroundColor(.white.opacity(0.55))
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 620)
+            }
+            .padding(28)
+            .frame(width: 640)
+            .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.16), lineWidth: 1))
+            .onAppear { menuFocus = .close }
         }
     }
 }
@@ -240,33 +325,33 @@ private struct TimelineBar: View {
     @ObservedObject private var clock = PlaybackClock.shared
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             GeometryReader { geo in
                 let ratio = audio.duration > 0
                     ? min(1, max(0, clock.currentTime / audio.duration)) : 0
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.18))
-                        .frame(height: 4)
+                        .frame(height: 6)
                     Capsule().fill(Color.white)
-                        .frame(width: max(4, geo.size.width * ratio), height: 4)
+                        .frame(width: max(6, geo.size.width * ratio), height: 6)
                 }
-                .frame(height: 16, alignment: .center)
+                .frame(height: 20, alignment: .center)
             }
-            .frame(height: 16)
+            .frame(height: 20)
 
             HStack(spacing: 8) {
                 Text(format(clock.currentTime))
-                    .font(.system(size: 13, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.55))
+                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.58))
                 Spacer(minLength: 0)
                 Text(audio.qualityBadge)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.42))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.45))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Text("-" + format(max(0, audio.duration - clock.currentTime)))
-                    .font(.system(size: 13, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.55))
+                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.58))
             }
         }
     }
@@ -285,17 +370,17 @@ private struct ControlRow: View {
     @EnvironmentObject var audio: AudioEngine
 
     var body: some View {
-        HStack(spacing: 36) {
-            ControlButton(icon: "shuffle", size: 19, active: audio.shuffle) {
+        HStack(spacing: 40) {
+            ControlButton(icon: "shuffle", size: 24, active: audio.shuffle) {
                 audio.setShuffle(!audio.shuffle)
             }
-            ControlButton(icon: "backward.fill", size: 24) { audio.previous() }
+            ControlButton(icon: "backward.fill", size: 30) { audio.previous() }
             ControlButton(icon: audio.isLoading ? "ellipsis"
                           : (audio.isPlaying ? "pause.fill" : "play.fill"),
-                          size: 30, primary: true) { audio.toggle() }
-            ControlButton(icon: "forward.fill", size: 24) { audio.next() }
+                          size: 38, primary: true) { audio.toggle() }
+            ControlButton(icon: "forward.fill", size: 30) { audio.next() }
             ControlButton(icon: audio.repeatMode == .one ? "repeat.1" : "repeat",
-                          size: 19, active: audio.repeatMode != .off) {
+                          size: 24, active: audio.repeatMode != .off) {
                 audio.cycleRepeatMode()
             }
         }
@@ -329,14 +414,14 @@ private struct ControlButtonStyle: ButtonStyle {
         configuration.label
             .foregroundColor(isFocused ? Color.black
                              : (active ? Theme.accent : Color.white))
-            .frame(width: primary ? 72 : 62, height: primary ? 62 : 56)
+            .frame(width: primary ? 94 : 80, height: primary ? 84 : 72)
             .background(
                 isFocused ? Color.white
                     : (primary ? Color.white.opacity(0.14) : Color.clear),
-                in: RoundedRectangle(cornerRadius: 16)
+                in: RoundedRectangle(cornerRadius: 20)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 20)
                     .stroke(isFocused ? Color.white : Color.clear, lineWidth: 1)
             )
             .scaleEffect(isFocused ? 1.06 : 1.0)
@@ -350,9 +435,9 @@ private struct SmallCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundColor(isFocused ? Color.black : Color.white.opacity(0.85))
-            .frame(width: 32, height: 32)
+            .frame(width: 42, height: 42)
             .background(
-                isFocused ? Color.white : Color.white.opacity(0.10),
+                isFocused ? Color.white : Color.white.opacity(0.12),
                 in: Circle()
             )
     }
@@ -367,8 +452,7 @@ private struct LyricsStage: View {
     private var idx: Int { clock.lyricIndex }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 28) {
             if audio.lyrics.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(audio.current?.title ?? "准备播放")
@@ -388,7 +472,8 @@ private struct LyricsStage: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.top, 30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeInOut(duration: 0.25), value: idx)
     }
 
@@ -399,7 +484,7 @@ private struct LyricsStage: View {
         if audio.lyrics.indices.contains(i) {
             let content = audio.lyrics[i].text.isEmpty ? "♪" : audio.lyrics[i].text
             Text(content)
-                .font(.system(size: near ? 52 : 44, weight: near ? .semibold : .regular))
+                .font(.system(size: near ? 56 : 48, weight: near ? .semibold : .regular))
                 .foregroundColor(.white.opacity(near ? 0.42 : 0.20))
                 .blur(radius: near ? 2.5 : 4)
                 .lineLimit(2)
@@ -407,7 +492,7 @@ private struct LyricsStage: View {
                 .id("row-\(offset)")
         } else {
             Text(" ")
-                .font(.system(size: near ? 52 : 44))
+                .font(.system(size: near ? 56 : 48))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("empty-\(offset)")
         }
@@ -438,11 +523,11 @@ private struct CurrentLyricLine: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Text(content)
-                    .font(.system(size: 62, weight: .bold))
+                    .font(.system(size: 68, weight: .bold))
                     .foregroundColor(.white.opacity(0.55))
                     .frame(width: geo.size.width, alignment: .leading)
                 Text(content)
-                    .font(.system(size: 62, weight: .bold))
+                    .font(.system(size: 68, weight: .bold))
                     .foregroundColor(.white)
                     .frame(width: geo.size.width, alignment: .leading)
                     .mask(alignment: .leading) {
@@ -454,7 +539,7 @@ private struct CurrentLyricLine: View {
             .frame(width: geo.size.width, alignment: .leading)
             .animation(.linear(duration: 0.1), value: progress)
         }
-        .frame(height: 86)
+        .frame(height: 94)
         .id("current")
     }
 }
