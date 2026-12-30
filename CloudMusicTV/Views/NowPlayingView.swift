@@ -1,9 +1,5 @@
 import SwiftUI
 
-enum NowPlayingFocus: Hashable {
-    case favorite, more, shuffle, previous, playPause, next, repeatMode, seek
-}
-
 private enum MoreMenuFocus: Hashable {
     case close, favorite, library
 }
@@ -15,7 +11,6 @@ private enum MoreMenuFocus: Hashable {
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var router: NavRouter
-    @FocusState private var focus: NowPlayingFocus?
     @FocusState private var menuFocus: MoreMenuFocus?
     @State private var isFavorite = false
     @State private var showMore = false
@@ -32,7 +27,7 @@ struct NowPlayingView: View {
         ZStack(alignment: .bottom) {
             backdrop
             mainStage
-            GlassDock(focus: $focus, palette: palette)
+            GlassDock(palette: palette)
             if showMore {
                 moreMenu
             }
@@ -115,14 +110,12 @@ struct NowPlayingView: View {
                         .font(.system(size: 24, weight: .semibold))
                 }
                 .buttonStyle(TVGlassIconButtonStyle(tint: palette.primary))
-                .focused($focus, equals: .favorite)
 
                 Button { showMore.toggle() } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 24, weight: .bold))
                 }
                 .buttonStyle(TVGlassIconButtonStyle(tint: palette.primary))
-                .focused($focus, equals: .more)
             }
             .padding(.top, 2)
         }
@@ -268,26 +261,19 @@ private struct QualityBadge: View {
 /// 常驻液态玻璃控制坞：独立子视图，10Hz 时间刷新只重绘本视图，不带动整页
 private struct GlassDock: View {
     @EnvironmentObject var audio: AudioEngine
-    @FocusState.Binding var focus: NowPlayingFocus?
     let palette: ArtworkColors
 
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 44) {
-                DockButton(icon: "shuffle", size: 24, active: audio.shuffle,
-                           focus: $focus, area: .shuffle) { audio.setShuffle(!audio.shuffle) }
-                DockButton(icon: "backward.fill", size: 30,
-                           focus: $focus, area: .previous) { audio.previous() }
+                DockButton(icon: "shuffle", size: 24, active: audio.shuffle) { audio.setShuffle(!audio.shuffle) }
+                DockButton(icon: "backward.fill", size: 30) { audio.previous() }
                 DockButton(icon: audio.isLoading ? "ellipsis"
                            : (audio.isPlaying ? "pause.fill" : "play.fill"),
-                           size: 40, primary: true, focus: $focus, area: .playPause) {
-                    audio.toggle()
-                }
-                DockButton(icon: "forward.fill", size: 30,
-                           focus: $focus, area: .next) { audio.next() }
+                           size: 40, primary: true) { audio.toggle() }
+                DockButton(icon: "forward.fill", size: 30) { audio.next() }
                 DockButton(icon: audio.repeatMode == .one ? "repeat.1" : "repeat",
-                           size: 24, active: audio.repeatMode != .off,
-                           focus: $focus, area: .repeatMode) { audio.cycleRepeatMode() }
+                           size: 24, active: audio.repeatMode != .off) { audio.cycleRepeatMode() }
             }
             .frame(maxWidth: .infinity)
 
@@ -301,7 +287,6 @@ private struct GlassDock: View {
 
                 TVSeekBar(step: 5)
                     .frame(maxWidth: 1180)
-                    .focused($focus, equals: .seek)
 
                 Text(format(audio.duration))
                     .font(.system(size: 20, weight: .medium).monospacedDigit())
@@ -315,7 +300,7 @@ private struct GlassDock: View {
         .padding(.horizontal, 44)
         .padding(.vertical, 20)
         .frame(maxWidth: 1420)
-        .tvGlass(cornerRadius: 36, tint: palette.primary, focused: focus != nil, strong: true)
+        .tvGlass(cornerRadius: 36, tint: palette.primary, strong: true)
         .padding(.horizontal, 80)
         .padding(.bottom, 48)
     }
@@ -328,28 +313,36 @@ private struct GlassDock: View {
 }
 
 private struct DockButton: View {
-    @Environment(\.isFocused) private var envFocused
     let icon: String
     let size: CGFloat
     var primary = false
     var active = false
-    @FocusState.Binding var focus: NowPlayingFocus?
-    let area: NowPlayingFocus
     let action: () -> Void
-
-    private var isFocused: Bool { envFocused || focus == area }
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundColor(isFocused ? .black : (active ? Theme.accent : .white))
-                .frame(width: primary ? 86 : 68, height: primary ? 62 : 54)
-                .tvGlass(cornerRadius: 20, tint: primary ? Theme.accent : .white,
-                         focused: isFocused, strong: primary)
         }
-        .buttonStyle(.plain)
-        .focused($focus, equals: area)
+        .buttonStyle(DockButtonStyle(primary: primary, active: active))
+    }
+}
+
+/// 控制坞按钮样式：焦点状态由 ButtonStyle 自身读取，避免父容器因焦点变化重建导致按钮选不中
+private struct DockButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+    var primary = false
+    var active = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundColor(isFocused ? Color.black
+                             : (active ? Theme.accent : (primary ? Color.white : Color.white)))
+            .frame(width: primary ? 92 : 74, height: primary ? 68 : 60)
+            .tvGlass(cornerRadius: 22, tint: primary ? Theme.accent : .white,
+                     focused: isFocused, strong: primary)
+            .scaleEffect(isFocused ? 1.08 : 1.0)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
 
@@ -386,7 +379,6 @@ private struct LyricsStage: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -477,16 +469,21 @@ struct TVSeekBar: View {
                 Capsule().fill(Color.white.opacity(0.30))
                     .frame(height: isFocused ? 10 : 7)
                 Capsule().fill(Theme.accent)
-                    .frame(width: max(7, geo.size.width * progress), height: isFocused ? 10 : 7)
+                    .frame(width: max(7, geo.size.width * progress), height: isFocused ? 12 : 7)
                 Circle().fill(Color.white)
-                    .frame(width: isFocused ? 22 : 12, height: isFocused ? 22 : 12)
-                    .offset(x: max(0, geo.size.width * progress - (isFocused ? 11 : 6)))
+                    .frame(width: isFocused ? 26 : 12, height: isFocused ? 26 : 12)
+                    .offset(x: max(0, geo.size.width * progress - (isFocused ? 13 : 6)))
                     .shadow(color: .black.opacity(0.20), radius: 4)
             }
-            .frame(height: 40, alignment: .center)
+            .frame(height: 48, alignment: .center)
+            .padding(.horizontal, isFocused ? 10 : 0)
+            .overlay(
+                Capsule().stroke(Color.white.opacity(isFocused ? 0.85 : 0),
+                                 lineWidth: isFocused ? 2 : 0)
+            )
             .contentShape(Rectangle())
         }
-        .frame(height: 40)
+        .frame(height: 48)
         .focusable()
         .onMoveCommand { dir in
             switch dir {

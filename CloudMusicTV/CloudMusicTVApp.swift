@@ -1,21 +1,98 @@
 import SwiftUI
 
+/// 真机崩溃捕获：把 NSException / 致命信号写入缓存，下次启动屏显堆栈便于定位
+private let kTVAppCrashPath: String = {
+    let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    return dir.appendingPathComponent("codatv_stable_last_crash.txt").path
+}()
+
+private func tvAppHandleException(_ exception: NSException) {
+    let text = """
+    NSException: \(exception.name.rawValue)
+    Reason: \(exception.reason ?? "(none)")
+    Stack:
+    \(exception.callStackSymbols.joined(separator: "\n"))
+    """
+    try? text.write(toFile: kTVAppCrashPath, atomically: true, encoding: .utf8)
+}
+
+private enum TVAppCrashGuard {
+    static let installed: Bool = {
+        NSSetUncaughtExceptionHandler(tvAppHandleException)
+        for sig in [SIGABRT, SIGSEGV, SIGILL, SIGBUS, SIGTRAP] {
+            signal(sig, { s in
+                let fd = open(kTVAppCrashPath, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+                if fd >= 0 {
+                    let header = "Signal: \(s)\nBacktrace:\n"
+                    _ = header.withCString { Darwin.write(fd, $0, strlen($0)) }
+                    var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 48)
+                    let count = backtrace(&frames, 48)
+                    backtrace_symbols_fd(&frames, Int32(count), fd)
+                    close(fd)
+                }
+                signal(s, SIG_DFL)
+                raise(s)
+            })
+        }
+        return true
+    }()
+
+    static func consume() -> String? {
+        _ = installed
+        guard let text = try? String(contentsOfFile: kTVAppCrashPath, encoding: .utf8),
+              !text.isEmpty else { return nil }
+        try? FileManager.default.removeItem(atPath: kTVAppCrashPath)
+        return text
+    }
+}
+
 @main
 struct CloudMusicTVApp: App {
     @StateObject private var audio = AudioEngine()
     @StateObject private var store = LibraryStore()
+    @State private var crashText: String? = TVAppCrashGuard.consume()
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(audio)
-                .environmentObject(store)
-                .onAppear {
-                    if !store.accounts.isEmpty {
-                        store.scan()
+            if let crashText {
+                TVAppCrashReportView(text: crashText, onDismiss: { self.crashText = nil })
+            } else {
+                RootView()
+                    .environmentObject(audio)
+                    .environmentObject(store)
+                    .onAppear {
+                        if !store.accounts.isEmpty {
+                            store.scan()
+                        }
                     }
-                }
+            }
         }
+    }
+}
+
+private struct TVAppCrashReportView: View {
+    let text: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Coda TV 上次启动异常信息").font(.title2.weight(.bold))
+            Text("请把此页截图发给开发者，用于定位闪退原因：")
+                .font(.footnote).foregroundStyle(.secondary)
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 14, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("继续进入应用", action: onDismiss)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 24).padding(.vertical, 12)
+                .background(Color.white, in: Capsule())
+                .foregroundStyle(.black)
+        }
+        .padding(40)
+        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(.white)
     }
 }
 
