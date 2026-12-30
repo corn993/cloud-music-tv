@@ -633,7 +633,9 @@ final class AudioEngine: ObservableObject {
     func next(auto: Bool = false) {
         guard !queue.isEmpty else { return }
         if auto && repeatMode == .one, let t = current {
-            play(t)
+            // 单曲循环：直接回到开头续播，避免重新解析直链造成停顿
+            seek(to: 0)
+            if !isPlaying { resume() }
             return
         }
         var idx = 0

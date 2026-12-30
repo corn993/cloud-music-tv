@@ -60,7 +60,7 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 深色氛围背景：取封面主色轻微晕染，整体保持深灰近黑，不喧宾夺主
+    /// 专辑图虚化背景：直接把专辑封面大半径模糊铺满全屏，叠加轻微暗色渐变保证歌词可读
     private var darkBackdrop: some View {
         ZStack {
             Color(red: 0.055, green: 0.060, blue: 0.072)
@@ -68,13 +68,17 @@ struct NowPlayingView: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .blur(radius: 110)
-                    .scaleEffect(1.15)
-                    .opacity(0.28)
+                    .blur(radius: 65)
+                    .scaleEffect(1.25)
+                    .opacity(0.62)
             }
+            RadialGradient(
+                colors: [palette.primary.opacity(0.18), Color.clear],
+                center: .center, startRadius: 60, endRadius: 900
+            )
             LinearGradient(
-                colors: [palette.primary.opacity(0.14), Color.black.opacity(0.35)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
+                colors: [Color.black.opacity(0.10), Color.black.opacity(0.28), Color.black.opacity(0.44)],
+                startPoint: .top, endPoint: .bottom
             )
         }
         .ignoresSafeArea()
@@ -444,11 +448,12 @@ private struct ControlButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundColor(isFocused ? Color.black
-                             : (active ? Theme.accent : Color.white))
+                             : (active ? Color.white : Color.white))
             .frame(width: primary ? 104 : 88, height: primary ? 92 : 78)
             .background(
                 isFocused ? Color.white
-                    : (primary ? Color.white.opacity(0.14) : Color.clear),
+                    : (active ? Theme.accent
+                       : (primary ? Color.white.opacity(0.14) : Color.clear)),
                 in: RoundedRectangle(cornerRadius: 20)
             )
             .overlay(

@@ -64,8 +64,9 @@ struct RootView: View {
             // 迷你播放条：其他页面随时可一键回到「正在播放」，也可直接遥控暂停/切歌
             if audio.current != nil && router.tab != .nowPlaying {
                 miniPlayer
-                    .padding(.horizontal, 60)
-                    .padding(.bottom, 24)
+                    .frame(maxWidth: 1120)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 16)
             }
         }
         .background(Theme.backgroundGradient.ignoresSafeArea())
@@ -118,9 +119,20 @@ struct RootView: View {
             }
             .buttonStyle(TVCircleButtonStyle(compact: true))
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .tvGlass(cornerRadius: 24, tint: Theme.accent, strong: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        // 超通透液态玻璃：几乎不遮挡下方列表内容
+        .background(
+            LinearGradient(
+                colors: [Color.white.opacity(0.08), Color.white.opacity(0.02)],
+                startPoint: .top, endPoint: .bottom
+            ),
+            in: RoundedRectangle(cornerRadius: 26)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 26)
+                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        )
     }
 
     func timeString(_ seconds: Double) -> String {
