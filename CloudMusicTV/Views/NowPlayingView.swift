@@ -28,16 +28,16 @@ struct NowPlayingView: View {
         ZStack {
             darkBackdrop
 
-            HStack(alignment: .center, spacing: 140) {
+            HStack(alignment: .center, spacing: 88) {
                 leftColumn
-                    .frame(width: 630, alignment: .leading)
+                    .frame(width: 580, alignment: .leading)
                     .frame(maxHeight: .infinity, alignment: .center)
 
                 LyricsStage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .disabled(showMore || showQueue)
-            .padding(.horizontal, 80)
+            .padding(.horizontal, 50)
             // 顶部为导航栏留位，底部对称留白，整体垂直居中
             .padding(.top, 100)
             .padding(.bottom, 100)
@@ -91,7 +91,7 @@ struct NowPlayingView: View {
     // MARK: - 左栏：封面 + 信息 + 进度 + 控制
 
     private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 22) {
             bigArtwork
 
             HStack(alignment: .center, spacing: 14) {
@@ -520,7 +520,7 @@ private struct LyricsStage: View {
         if audio.lyrics.indices.contains(i) {
             let content = audio.lyrics[i].text.isEmpty ? "♪" : audio.lyrics[i].text
             Text(content)
-                .font(.system(size: near ? 56 : 48, weight: near ? .semibold : .regular))
+                .font(.system(size: near ? 48 : 42, weight: near ? .semibold : .regular))
                 .foregroundColor(.white.opacity(near ? 0.42 : 0.20))
                 .blur(radius: near ? 2.5 : 4)
                 .lineLimit(2)
@@ -528,7 +528,7 @@ private struct LyricsStage: View {
                 .id("row-\(offset)")
         } else {
             Text(" ")
-                .font(.system(size: near ? 56 : 48))
+                .font(.system(size: near ? 48 : 42))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("empty-\(offset)")
         }
@@ -559,7 +559,7 @@ private struct CurrentLyricLine: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Text(content)
-                    .font(.system(size: 68, weight: .bold))
+                    .font(.system(size: 56, weight: .bold))
                     .foregroundColor(.white.opacity(0.55))
                     .frame(width: geo.size.width, alignment: .leading)
                 Text(content)
@@ -571,11 +571,11 @@ private struct CurrentLyricLine: View {
                             .frame(width: geo.size.width * progress)
                     }
             }
-            .lineLimit(2)
+            .lineLimit(3)
             .frame(width: geo.size.width, alignment: .leading)
             .animation(.linear(duration: 0.1), value: progress)
         }
-        .frame(height: 94)
+        .frame(height: 132)
         .id("current")
     }
 }
