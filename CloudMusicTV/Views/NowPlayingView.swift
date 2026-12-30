@@ -3,20 +3,25 @@ import SwiftUI
 /// Apple Music / Coda 风格歌词沉浸页：
 /// - 全屏专辑图模糊 + 封面取色流光背景
 /// - 左侧实体专辑封面、歌名、歌手、收藏星标与更多按钮（均可聚焦）
-/// - 右侧大歌词：仅清晰显示「当前句 + 下一句」，已播与未播行用阴影遮罩，整体右移并放大
+/// - 右侧大歌词：仅清晰显示「当前句 + 下一句」，已播与未播行用阴影遮罩，整体右移并放大，垂直居中不溢出
 /// - 底部完整控制 UI：进度条 + 当前/总时间 + 随机/上下曲/播放暂停/循环，全部在安全区内可聚焦可按下
-/// - 5 秒无操作自动隐藏，无诊断信息
+/// - 5 秒无操作自动隐藏；隐藏时遥控器方向键可唤醒；歌词加载完成自动唤醒
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var router: NavRouter
     @FocusState private var focus: FocusArea?
+    @FocusState private var menuFocus: MenuFocus?
     @State private var controlsVisible = true
     @State private var idleTask: Task<Void, Never>?
     @State private var isFavorite = false
     @State private var showMore = false
 
     enum FocusArea: Hashable {
-        case favorite, more, shuffle, previous, playPause, next, repeatMode, seek
+        case favorite, more, shuffle, previous, playPause, next, repeatMode, seek, wake
+    }
+
+    enum MenuFocus: Hashable {
+        case close, favorite, library
     }
 
     private static let idleSeconds: UInt64 = 5
@@ -41,6 +46,16 @@ struct NowPlayingView: View {
             Color.black.opacity(0.30)
                 .ignoresSafeArea()
                 .onTapGesture { wakeUI() }
+
+            // UI 隐藏时的焦点锚点：遥控器按任意方向键即可重新唤醒控制条
+            if !controlsVisible && !showMore {
+                Color.clear
+                    .focusable()
+                    .focused($focus, equals: .wake)
+                    .onFocusChange { active in
+                        if active { wakeUI(restoreFocus: true) }
+                    }
+            }
 
             mainStage
                 .ignoresSafeArea()
@@ -73,6 +88,18 @@ struct NowPlayingView: View {
         }
         .onChange(of: audio.shuffle) { _, _ in wakeUI() }
         .onChange(of: audio.repeatMode) { _, _ in wakeUI() }
+        // 歌词加载完成时唤醒 UI，避免加载耗时超过 5 秒后进度条与控制按钮不可见
+        .onChange(of: audio.lyrics.isEmpty) { _, _ in wakeUI() }
+        .onChange(of: showMore) { _, showing in
+            if showing {
+                idleTask?.cancel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    self.menuFocus = .close
+                }
+            } else {
+                wakeUI(restoreFocus: true)
+            }
+        }
         // 遥控器移动焦点时保持 UI 常亮
         .onChange(of: focus) { _, newValue in
             if newValue != nil { wakeUI() }
@@ -81,22 +108,21 @@ struct NowPlayingView: View {
 
     // MARK: - 自动隐藏
 
-    private func wakeUI() {
+    private func wakeUI(restoreFocus: Bool = true) {
         idleTask?.cancel()
         withAnimation(.easeOut(duration: 0.22)) {
             controlsVisible = true
         }
-        if focus == nil && !showMore {
+        if restoreFocus && focus == nil && !showMore {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 if self.focus == nil && !self.showMore { self.focus = .playPause }
             }
         }
         idleTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: Self.idleSeconds * 1_000_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !self.showMore else { return }
             withAnimation(.easeInOut(duration: 0.4)) {
                 controlsVisible = false
-                showMore = false
                 focus = nil
             }
         }
@@ -234,27 +260,37 @@ struct NowPlayingView: View {
         .clipShape(RoundedRectangle(cornerRadius: 26))
     }
 
-    /// 更多操作面板
+    /// 更多操作面板：带明确「返回」按钮并自动聚焦，确保遥控器可以退出
     private var moreMenu: some View {
         ZStack {
             Color.black.opacity(0.45)
                 .ignoresSafeArea()
                 .onTapGesture {
                     showMore = false
-                    wakeUI()
                 }
             VStack(alignment: .leading, spacing: 6) {
-                Text(track?.title ?? "未播放")
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .padding(.bottom, 10)
+                HStack {
+                    Text(track?.title ?? "未播放")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    Button {
+                        showMore = false
+                    } label: {
+                        Label("返回", systemImage: "chevron.left")
+                            .foregroundColor(.white)
+                    }
+                    .buttonStyle(TVPillButtonStyle())
+                    .focused($menuFocus, equals: .close)
+                }
+                .padding(.bottom, 12)
 
                 Button {
                     if let current = track {
                         isFavorite = TokenStore.shared.toggleFavorite(current)
                     }
                     showMore = false
-                    wakeUI()
                 } label: {
                     Label(isFavorite ? "取消收藏" : "收藏这首歌",
                           systemImage: isFavorite ? "star.slash" : "star")
@@ -262,6 +298,7 @@ struct NowPlayingView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(TVPillButtonStyle())
+                .focused($menuFocus, equals: .favorite)
 
                 Button {
                     showMore = false
@@ -272,6 +309,7 @@ struct NowPlayingView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(TVPillButtonStyle())
+                .focused($menuFocus, equals: .library)
 
                 if let album = track?.album, !album.isEmpty {
                     Text("专辑：\(album)")
@@ -281,7 +319,7 @@ struct NowPlayingView: View {
                 }
             }
             .padding(28)
-            .frame(width: 420)
+            .frame(width: 480)
             .background(Theme.surfaceElevated.opacity(0.96), in: RoundedRectangle(cornerRadius: 24))
             .overlay(
                 RoundedRectangle(cornerRadius: 24)
@@ -390,53 +428,58 @@ struct NowPlayingView: View {
     }
 }
 
-/// 右侧大歌词：只清晰显示「当前句 + 下一句」，已播 / 未播行用暗色 + 阴影遮罩；字体放大
+/// 右侧大歌词：只清晰显示「当前句 + 下一句」，已播 / 未播行用柔和阴影遮罩；垂直居中，不溢出屏幕
 private struct LyricsStage: View {
     @EnvironmentObject var audio: AudioEngine
 
     private var idx: Int { audio.currentLyricIndex }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if audio.lyrics.isEmpty {
-                VStack(spacing: 18) {
-                    Image(systemName: "music.quarternote.3")
-                        .font(.system(size: 64))
-                        .foregroundColor(.white.opacity(0.28))
-                    Text(audio.current?.title ?? "准备播放")
-                        .font(.system(size: 42, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.72))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            } else {
-                VStack(alignment: .leading, spacing: 26) {
-                    slot(-1)
-                    slot(0)
-                    slot(1)
-                    slot(2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.easeInOut(duration: 0.3), value: audio.currentLyricIndex)
-                .offset(y: -16)
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .center) {
+                if audio.lyrics.isEmpty {
+                    VStack(spacing: 18) {
+                        Image(systemName: "music.quarternote.3")
+                            .font(.system(size: 64))
+                            .foregroundColor(.white.opacity(0.28))
+                        Text(audio.current?.title ?? "准备播放")
+                            .font(.system(size: 42, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 20) {
+                        slot(-1)
+                        slot(0)
+                        slot(1)
+                        slot(2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .animation(.easeInOut(duration: 0.3), value: audio.currentLyricIndex)
 
-                // 已播歌词顶部阴影遮罩
-                LinearGradient(
-                    colors: [Color.black.opacity(0.88), Color.black.opacity(0.35), Color.clear],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .frame(height: 120)
-                .allowsHitTesting(false)
+                    // 已播歌词顶部柔和阴影遮罩（只压暗已播行，不遮当前句）
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.65), Color.clear],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 68)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
 
-                // 未播歌词底部阴影遮罩
-                LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(0.45), Color.black.opacity(0.90)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .frame(height: 150)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .allowsHitTesting(false)
+                    // 未播歌词底部柔和阴影遮罩（只压暗未播行，不遮下一句）
+                    LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.68)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 80)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(false)
+                }
             }
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
@@ -449,13 +492,13 @@ private struct LyricsStage: View {
             let content = audio.lyrics[i].text.isEmpty ? "♪" : audio.lyrics[i].text
             switch offset {
             case 0:
-                // 当前句：96pt 粗白 + 逐字渐亮
+                // 当前句：88pt 粗白 + 逐字渐亮
                 ZStack(alignment: .leading) {
                     Text(content)
-                        .font(.system(size: 96, weight: .bold))
+                        .font(.system(size: 88, weight: .bold))
                         .foregroundColor(.white.opacity(0.42))
                     Text(content)
-                        .font(.system(size: 96, weight: .bold))
+                        .font(.system(size: 88, weight: .bold))
                         .foregroundColor(.white)
                         .mask(
                             GeometryReader { g in
@@ -469,9 +512,9 @@ private struct LyricsStage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("current")
             case 1:
-                // 下一句：68pt 半亮
+                // 下一句：62pt 半亮
                 Text(content)
-                    .font(.system(size: 68, weight: .semibold))
+                    .font(.system(size: 62, weight: .semibold))
                     .foregroundColor(.white.opacity(0.72))
                     .lineLimit(2)
                     .shadow(color: .black.opacity(0.5), radius: 10, y: 2)
@@ -480,7 +523,7 @@ private struct LyricsStage: View {
             default:
                 // 已播 / 未播：压暗 + 虚化，被上下阴影遮罩覆盖
                 Text(content)
-                    .font(.system(size: 44, weight: .regular))
+                    .font(.system(size: 40, weight: .regular))
                     .foregroundColor(.white.opacity(0.16))
                     .blur(radius: 2)
                     .lineLimit(1)
@@ -489,7 +532,7 @@ private struct LyricsStage: View {
             }
         } else {
             Text(" ")
-                .font(.system(size: offset == 0 ? 96 : (offset == 1 ? 68 : 44)))
+                .font(.system(size: offset == 0 ? 88 : (offset == 1 ? 62 : 40)))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("empty-\(offset)")
         }
