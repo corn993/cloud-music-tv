@@ -1,15 +1,18 @@
 import SwiftUI
 
-/// Apple Music 风格全屏播放页：
-/// - 专辑图模糊铺满全屏作背景
-/// - 全屏同步歌词，当前行高亮，歌词不响应点击跳转
-/// - 顶部曲目信息 + 底部完整控制 UI（进度条、播放/暂停、上下曲、随机、循环），无圆圈描边
-/// - 任意遥控器操作 / 点击后 5 秒无操作，全部控制 UI 自动淡出，只留歌词与背景
+/// 参考 Coda / Apple Music 歌词沉浸页：
+/// - 全屏专辑图模糊 + 封面取色流光背景
+/// - 顶部居中短横条
+/// - 左侧大圆角专辑封面，下方歌名、歌手、收藏星标与更多按钮
+/// - 右侧全屏同步大歌词，当前行高亮并逐字渐亮，上下行渐隐，歌词不响应点击跳转
+/// - 底部完整控制 UI（进度条、随机、上下曲、播放/暂停、循环），5 秒无操作自动隐藏，无诊断信息
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var router: NavRouter
     @State private var controlsVisible = true
     @State private var idleTask: Task<Void, Never>?
+    @State private var isFavorite = false
+    @State private var showMore = false
 
     private static let idleSeconds: UInt64 = 5
     private var track: Track? { audio.current }
@@ -30,16 +33,26 @@ struct NowPlayingView: View {
             )
             .ignoresSafeArea()
 
-            LyricsStage()
+            // 柔和压暗，保证任意封面色彩下歌词与曲目信息清晰
+            Color.black.opacity(0.16)
                 .ignoresSafeArea()
 
+            mainStage
+                .ignoresSafeArea()
+
+            // 底部控制浮层（5 秒自动淡出）
             overlayUI
+
+            if showMore {
+                moreMenu
+            }
         }
         .focusable()
         .onMoveCommand { _ in wakeUI() }
         .onTapGesture { wakeUI() }
         .onAppear {
             audio.onRemoteInteraction = { self.wakeUI() }
+            syncFavorite()
             wakeUI()
         }
         .onDisappear {
@@ -49,7 +62,10 @@ struct NowPlayingView: View {
         }
         // 播放状态变化（含遥控器控制）唤醒控制 UI，歌词滚动等自动变化不唤醒
         .onChange(of: audio.isPlaying) { _, _ in wakeUI() }
-        .onChange(of: audio.current?.id) { _, _ in wakeUI() }
+        .onChange(of: audio.current?.id) { _, _ in
+            syncFavorite()
+            wakeUI()
+        }
         .onChange(of: audio.shuffle) { _, _ in wakeUI() }
         .onChange(of: audio.repeatMode) { _, _ in wakeUI() }
     }
@@ -66,7 +82,179 @@ struct NowPlayingView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.4)) {
                 controlsVisible = false
+                showMore = false
             }
+        }
+    }
+
+    private func syncFavorite() {
+        if let current = track {
+            isFavorite = TokenStore.shared.isFavorite(current.id)
+        } else {
+            isFavorite = false
+        }
+    }
+
+    // MARK: - 主舞台：顶部指示条 + 左封面 / 右歌词
+
+    private var mainStage: some View {
+        VStack(spacing: 0) {
+            // 参考图顶部的短白横条
+            Capsule()
+                .fill(Color.white.opacity(0.62))
+                .frame(width: 88, height: 5)
+                .padding(.top, 22)
+
+            Spacer(minLength: 0)
+
+            HStack(alignment: .center, spacing: 76) {
+                trackColumn
+                    .frame(width: 590, alignment: .leading)
+
+                LyricsStage()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 100)
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 左侧：大封面 + 歌名/歌手 + 收藏/更多
+    private var trackColumn: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            bigArtwork
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(track?.title ?? "未播放")
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+
+                Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "未知歌手")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundColor(.white.opacity(0.72))
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 20) {
+                Button {
+                    if let current = track {
+                        isFavorite = TokenStore.shared.toggleFavorite(current)
+                    }
+                    wakeUI()
+                } label: {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundColor(isFavorite ? Theme.accent : .white)
+                }
+                .buttonStyle(TVStageIconButtonStyle())
+
+                Button {
+                    showMore.toggle()
+                    wakeUI()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .buttonStyle(TVStageIconButtonStyle())
+            }
+        }
+    }
+
+    private var bigArtwork: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 30)
+                .fill(Color.white.opacity(0.08))
+            if let image = audio.artworkImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .clipShape(RoundedRectangle(cornerRadius: 30))
+            } else if let urlString = track?.artworkURL, let url = URL(string: urlString) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable()
+                            .scaledToFill()
+                            .clipShape(RoundedRectangle(cornerRadius: 30))
+                    } else {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 90))
+                            .foregroundColor(.white.opacity(0.35))
+                    }
+                }
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 90))
+                    .foregroundColor(.white.opacity(0.35))
+            }
+        }
+        .frame(width: 560, height: 560)
+        .overlay(
+            RoundedRectangle(cornerRadius: 30)
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.42), radius: 36, y: 18)
+    }
+
+    /// 更多操作面板
+    private var moreMenu: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    showMore = false
+                    wakeUI()
+                }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(track?.title ?? "未播放")
+                    .font(.headline)
+                    .foregroundColor(.white)
+                    .padding(.bottom, 10)
+
+                Button {
+                    if let current = track {
+                        isFavorite = TokenStore.shared.toggleFavorite(current)
+                    }
+                    showMore = false
+                    wakeUI()
+                } label: {
+                    Label(isFavorite ? "取消收藏" : "收藏这首歌",
+                          systemImage: isFavorite ? "star.slash" : "star")
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(TVPillButtonStyle())
+
+                Button {
+                    showMore = false
+                    router.tab = .library
+                } label: {
+                    Label("前往曲库", systemImage: "music.note.list")
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(TVPillButtonStyle())
+
+                if let album = track?.album, !album.isEmpty {
+                    Text("专辑：\(album)")
+                        .font(.caption)
+                        .foregroundColor(.white.opacity(0.55))
+                        .padding(.top, 8)
+                }
+            }
+            .padding(28)
+            .frame(width: 420)
+            .background(Theme.surfaceElevated.opacity(0.96), in: RoundedRectangle(cornerRadius: 24))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.6), radius: 32)
         }
     }
 
@@ -74,7 +262,6 @@ struct NowPlayingView: View {
 
     private var overlayUI: some View {
         VStack(spacing: 0) {
-            topBar
             Spacer(minLength: 0)
             bottomControls
         }
@@ -84,45 +271,8 @@ struct NowPlayingView: View {
         .animation(.easeInOut(duration: 0.35), value: controlsVisible)
     }
 
-    private var topBar: some View {
-        HStack(spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("正在播放")
-                    .font(.caption.bold())
-                    .foregroundColor(Theme.accent)
-                if let track = track {
-                    Text(track.title)
-                        .font(.title3.bold())
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(track.artist.isEmpty ? "未知歌手" : track.artist)
-                        .font(.subheadline)
-                        .foregroundColor(.white.opacity(0.68))
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 20)
-            if let track = track, audio.queue.count > 1,
-               let idx = audio.queue.firstIndex(where: { $0.id == track.id }) {
-                Text("\(idx + 1) / \(audio.queue.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundColor(.white.opacity(0.7))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.12), in: Capsule())
-            }
-            Button { router.tab = .library } label: {
-                Label("曲库", systemImage: "music.note.list")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .buttonStyle(TVGlassButtonStyle())
-        }
-        .padding(.horizontal, 64)
-        .padding(.top, 20)
-    }
-
     private var bottomControls: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 18) {
             // 进度条
             HStack(spacing: 16) {
                 Text(format(audio.currentTime))
@@ -130,115 +280,64 @@ struct NowPlayingView: View {
                     .foregroundColor(.white.opacity(0.75))
                     .frame(width: 52, alignment: .trailing)
                 TVSeekBar(step: 5, onInteract: { self.wakeUI() })
-                    .frame(maxWidth: 900)
+                    .frame(maxWidth: 1200)
                 Text(format(audio.duration))
                     .font(.caption.monospacedDigit())
                     .foregroundColor(.white.opacity(0.55))
                     .frame(width: 52, alignment: .leading)
             }
 
-            // 主控制行：左 专辑小图+歌名 / 中 播放控制 / 右 模式状态
-            HStack(spacing: 16) {
-                HStack(spacing: 16) {
-                    miniArtwork
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(track?.title ?? "未播放")
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                        Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.65))
-                            .lineLimit(1)
-                    }
+            // 控制按钮行
+            HStack(spacing: 32) {
+                Spacer(minLength: 0)
+
+                Button { audio.setShuffle(!audio.shuffle) } label: {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(audio.shuffle ? Theme.accent : .white.opacity(0.85))
                 }
-                .frame(maxWidth: 420, alignment: .leading)
+                .buttonStyle(TVMediaButtonStyle(active: audio.shuffle))
 
-                Spacer(minLength: 24)
-
-                HStack(spacing: 26) {
-                    Button { audio.setShuffle(!audio.shuffle) } label: {
-                        Image(systemName: "shuffle")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(audio.shuffle ? Theme.accent : .white.opacity(0.85))
-                    }
-                    .buttonStyle(TVMediaButtonStyle(active: audio.shuffle))
-
-                    Button { audio.previous() } label: {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 26))
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(TVMediaButtonStyle())
-
-                    Button { audio.toggle() } label: {
-                        Image(systemName: audio.isLoading ? "ellipsis" : (audio.isPlaying ? "pause.fill" : "play.fill"))
-                            .font(.system(size: 34))
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(TVMediaButtonStyle(primary: true))
-
-                    Button { audio.next() } label: {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 26))
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(TVMediaButtonStyle())
-
-                    Button { audio.cycleRepeatMode() } label: {
-                        Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(audio.repeatMode != .off ? Theme.accent : .white.opacity(0.85))
-                    }
-                    .buttonStyle(TVMediaButtonStyle(active: audio.repeatMode != .off))
+                Button { audio.previous() } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 28))
+                        .foregroundColor(.white)
                 }
+                .buttonStyle(TVMediaButtonStyle())
 
-                Spacer(minLength: 24)
-
-                HStack(spacing: 8) {
-                    if audio.shuffle {
-                        Image(systemName: "shuffle").font(.caption).foregroundColor(Theme.accent)
-                    }
-                    Text(audio.repeatMode.title)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.6))
+                Button { audio.toggle() } label: {
+                    Image(systemName: audio.isLoading ? "ellipsis" : (audio.isPlaying ? "pause.fill" : "play.fill"))
+                        .font(.system(size: 38))
+                        .foregroundColor(.white)
                 }
-                .frame(maxWidth: 420, alignment: .trailing)
+                .buttonStyle(TVMediaButtonStyle(primary: true))
+
+                Button { audio.next() } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 28))
+                        .foregroundColor(.white)
+                }
+                .buttonStyle(TVMediaButtonStyle())
+
+                Button { audio.cycleRepeatMode() } label: {
+                    Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(audio.repeatMode != .off ? Theme.accent : .white.opacity(0.85))
+                }
+                .buttonStyle(TVMediaButtonStyle(active: audio.repeatMode != .off))
+
+                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 64)
-        .padding(.bottom, 44)
-    }
-
-    private var miniArtwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(0.1))
-            if let image = audio.artworkImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            } else if let urlString = track?.artworkURL, let url = URL(string: urlString) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable()
-                            .scaledToFill()
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    } else {
-                        Image(systemName: "music.note")
-                            .font(.title2)
-                            .foregroundColor(.white.opacity(0.5))
-                    }
-                }
-            } else {
-                Image(systemName: "music.note")
-                    .font(.title2)
-                    .foregroundColor(.white.opacity(0.5))
-            }
-        }
-        .frame(width: 76, height: 76)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.18), lineWidth: 1))
+        .padding(.horizontal, 100)
+        .padding(.bottom, 32)
+        .padding(.top, 28)
+        .background(
+            LinearGradient(
+                colors: [Color.clear, Color.black.opacity(0.18), Color.black.opacity(0.58)],
+                startPoint: .top, endPoint: .bottom
+            )
+        )
     }
 
     private func format(_ seconds: Double) -> String {
@@ -248,7 +347,7 @@ struct NowPlayingView: View {
     }
 }
 
-/// 全屏歌词：Apple Music 风格居中栏、当前行高亮、上下淡出，点击歌词不跳转
+/// 全屏大歌词：当前行粗白 + 逐字渐亮，邻近行渐隐，点击歌词不跳转
 private struct LyricsStage: View {
     @EnvironmentObject var audio: AudioEngine
 
@@ -258,16 +357,16 @@ private struct LyricsStage: View {
                 if audio.lyrics.isEmpty {
                     VStack(spacing: 18) {
                         Image(systemName: "music.quarternote.3")
-                            .font(.system(size: 70))
+                            .font(.system(size: 64))
                             .foregroundColor(.white.opacity(0.28))
                         Text(audio.current?.title ?? "准备播放")
-                            .font(.system(size: 34, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.75))
+                            .font(.system(size: 32, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.7))
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, minHeight: 600)
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 20) {
+                    LazyVStack(alignment: .leading, spacing: 28) {
                         ForEach(Array(audio.lyrics.enumerated()), id: \.offset) { index, line in
                             let content = line.text.isEmpty ? "♪" : line.text
                             if index == audio.currentLyricIndex {
@@ -287,27 +386,26 @@ private struct LyricsStage: View {
                                             }
                                         )
                                 }
-                                .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                                .shadow(color: .black.opacity(0.4), radius: 10, y: 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(index)
                             } else {
                                 Text(content)
                                     .font(lineFont(index))
                                     .foregroundColor(lineColor(index))
-                                    .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                                    .shadow(color: .black.opacity(0.4), radius: 10, y: 2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .id(index)
                             }
                         }
                     }
-                    .frame(maxWidth: 960, alignment: .leading)
-                    .padding(.horizontal, 80)
-                    .padding(.vertical, 260)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 300)
                 }
             }
             .mask(
                 LinearGradient(
-                    colors: [.clear, .black.opacity(0.45), .black.opacity(0.45), .clear],
+                    colors: [.clear, .black.opacity(0.5), .black.opacity(0.5), .clear],
                     startPoint: .top, endPoint: .bottom
                 )
             )
@@ -323,17 +421,20 @@ private struct LyricsStage: View {
     private func lineFont(_ index: Int) -> Font {
         let distance = abs(index - audio.currentLyricIndex)
         switch distance {
-        case 0: return .system(size: 46, weight: .bold)
-        case 1: return .system(size: 34, weight: .semibold)
-        case 2: return .system(size: 28, weight: .medium)
-        default: return .system(size: 26, weight: .regular)
+        case 0: return .system(size: 62, weight: .bold)
+        case 1: return .system(size: 44, weight: .semibold)
+        case 2: return .system(size: 34, weight: .medium)
+        default: return .system(size: 30, weight: .regular)
         }
     }
 
     private func lineColor(_ index: Int) -> Color {
-        if index == audio.currentLyricIndex { return .white }
-        if index < audio.currentLyricIndex { return .white.opacity(0.34) }
-        return .white.opacity(0.55)
+        let distance = abs(index - audio.currentLyricIndex)
+        switch distance {
+        case 1: return .white.opacity(0.34)
+        case 2: return .white.opacity(0.22)
+        default: return .white.opacity(0.14)
+        }
     }
 
     /// 当前行内的逐字渐亮进度（0...1）
@@ -383,6 +484,25 @@ struct TVSeekBar: View {
             }
             onInteract?()
         }
+    }
+}
+
+/// 封面下方星标 / 更多小按钮：聚焦白底黑图标
+private struct TVStageIconButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 58, height: 58)
+            .background(
+                Circle().fill(isFocused ? Color.white : Color.white.opacity(0.12))
+            )
+            .overlay(
+                Circle().stroke(Color.white.opacity(isFocused ? 0.9 : 0.18), lineWidth: 1)
+            )
+            .foregroundColor(isFocused ? Color.black : Color.white)
+            .scaleEffect(isFocused ? 1.08 : 1.0)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
 
