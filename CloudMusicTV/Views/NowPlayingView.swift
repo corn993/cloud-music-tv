@@ -258,44 +258,15 @@ private struct QualityBadge: View {
     }
 }
 
-/// 常驻液态玻璃控制坞：独立子视图，10Hz 时间刷新只重绘本视图，不带动整页
+/// 常驻液态玻璃控制坞：容器本身不订阅 AudioEngine，10Hz 时间刷新只影响 DockTimeline，
+/// 绝不重建玻璃背景与 5 个控制按钮，避免 tvOS 上控制坞闪烁/消失与焦点丢失。
 private struct GlassDock: View {
-    @EnvironmentObject var audio: AudioEngine
     let palette: ArtworkColors
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 44) {
-                DockButton(icon: "shuffle", size: 24, active: audio.shuffle) { audio.setShuffle(!audio.shuffle) }
-                DockButton(icon: "backward.fill", size: 30) { audio.previous() }
-                DockButton(icon: audio.isLoading ? "ellipsis"
-                           : (audio.isPlaying ? "pause.fill" : "play.fill"),
-                           size: 40, primary: true) { audio.toggle() }
-                DockButton(icon: "forward.fill", size: 30) { audio.next() }
-                DockButton(icon: audio.repeatMode == .one ? "repeat.1" : "repeat",
-                           size: 24, active: audio.repeatMode != .off) { audio.cycleRepeatMode() }
-            }
-            .frame(maxWidth: .infinity)
-
-            HStack(spacing: 18) {
-                Text(format(audio.currentTime))
-                    .font(.system(size: 20, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.94))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: 84, alignment: .trailing)
-
-                TVSeekBar(step: 5)
-                    .frame(maxWidth: 1180)
-
-                Text(format(audio.duration))
-                    .font(.system(size: 20, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.76))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: 84, alignment: .leading)
-            }
-            .padding(.horizontal, 10)
+            DockControls()
+            DockTimeline()
         }
         .padding(.horizontal, 44)
         .padding(.vertical, 20)
@@ -303,6 +274,50 @@ private struct GlassDock: View {
         .tvGlass(cornerRadius: 36, tint: palette.primary, strong: true)
         .padding(.horizontal, 80)
         .padding(.bottom, 48)
+    }
+}
+
+private struct DockControls: View {
+    @EnvironmentObject var audio: AudioEngine
+
+    var body: some View {
+        HStack(spacing: 44) {
+            DockButton(icon: "shuffle", size: 24, active: audio.shuffle) { audio.setShuffle(!audio.shuffle) }
+            DockButton(icon: "backward.fill", size: 30) { audio.previous() }
+            DockButton(icon: audio.isLoading ? "ellipsis"
+                       : (audio.isPlaying ? "pause.fill" : "play.fill"),
+                       size: 40, primary: true) { audio.toggle() }
+            DockButton(icon: "forward.fill", size: 30) { audio.next() }
+            DockButton(icon: audio.repeatMode == .one ? "repeat.1" : "repeat",
+                       size: 24, active: audio.repeatMode != .off) { audio.cycleRepeatMode() }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct DockTimeline: View {
+    @EnvironmentObject var audio: AudioEngine
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Text(format(audio.currentTime))
+                .font(.system(size: 20, weight: .medium).monospacedDigit())
+                .foregroundColor(.white.opacity(0.94))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 84, alignment: .trailing)
+
+            TVSeekBar(step: 5)
+                .frame(maxWidth: 1180)
+
+            Text(format(audio.duration))
+                .font(.system(size: 20, weight: .medium).monospacedDigit())
+                .foregroundColor(.white.opacity(0.76))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 84, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
     }
 
     private func format(_ seconds: Double) -> String {
@@ -435,13 +450,17 @@ private struct CurrentLyricLine: View {
                 Text(content)
                     .font(.system(size: 88, weight: .bold))
                     .foregroundColor(.white.opacity(0.48))
+                    .frame(width: geo.size.width, alignment: .leading)
                 Text(content)
                     .font(.system(size: 88, weight: .bold))
                     .foregroundColor(.white)
-                    .mask(
+                    .frame(width: geo.size.width, alignment: .leading)
+                    // mask 默认居中对齐，会表现为从中间向两边展开；
+                    // 显式指定 alignment: .leading，才是从左到右逐字渐亮
+                    .mask(alignment: .leading) {
                         Rectangle()
-                            .frame(width: geo.size.width * progress, alignment: .leading)
-                    )
+                            .frame(width: geo.size.width * progress)
+                    }
             }
             .lineLimit(2)
             .frame(width: geo.size.width, alignment: .leading)

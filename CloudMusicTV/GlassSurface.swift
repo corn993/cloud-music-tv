@@ -39,14 +39,14 @@ struct TVGlassSurface: ViewModifier {
         content
             .background(
                 ZStack {
-                    // 高通透材质：仅轻微模糊背景，不叠加发白的实色
-                    shape.fill(.ultraThinMaterial)
+                    // tvOS 上 .ultraThinMaterial 在 10Hz 更新容器内会闪烁/消失，
+                    // 改用稳定的高通透渐变模拟液态玻璃：不依赖系统材质渲染层
                     shape.fill(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(focused ? 0.20 : (strong ? 0.09 : 0.05)),
-                                tint.opacity(focused ? 0.10 : (strong ? 0.05 : 0.02)),
-                                Color.white.opacity(0.01)
+                                Color.white.opacity(focused ? 0.22 : (strong ? 0.13 : 0.07)),
+                                tint.opacity(focused ? 0.12 : (strong ? 0.07 : 0.03)),
+                                Color.black.opacity(strong ? 0.12 : 0.06)
                             ],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         )
