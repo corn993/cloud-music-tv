@@ -101,16 +101,17 @@ struct NowPlayingView: View {
         }
     }
 
-    /// UI 隐藏时的焦点锚点：遥控器按任意方向键即可重新唤醒控制条
+    /// UI 隐藏时的焦点锚点：遥控器按任意方向键即可聚焦它，body 的 onChange(of: focus) 随即唤醒控制条
     @ViewBuilder
     private var wakeAnchor: some View {
         if !controlsVisible && !showMore {
-            Color.clear
-                .focusable()
-                .focused($focus, equals: .wake)
-                .onFocusChange { active in
-                    if active { wakeUI(restoreFocus: true) }
-                }
+            Button {
+                wakeUI(restoreFocus: true)
+            } label: {
+                Color.clear.frame(width: 4, height: 4)
+            }
+            .buttonStyle(.plain)
+            .focused($focus, equals: .wake)
         }
     }
 
