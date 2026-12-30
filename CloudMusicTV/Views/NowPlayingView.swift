@@ -35,35 +35,12 @@ struct NowPlayingView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            FluidArtworkBackground(
-                artwork: audio.artworkImage,
-                artworkURL: track?.artworkURL,
-                colors: palette,
-                playing: audio.isPlaying
-            )
-            .ignoresSafeArea()
-
-            Color.black.opacity(0.30)
-                .ignoresSafeArea()
-                .onTapGesture { wakeUI() }
-
-            // UI 隐藏时的焦点锚点：遥控器按任意方向键即可重新唤醒控制条
-            if !controlsVisible && !showMore {
-                Color.clear
-                    .focusable()
-                    .focused($focus, equals: .wake)
-                    .onFocusChange { active in
-                        if active { wakeUI(restoreFocus: true) }
-                    }
-            }
-
+            backdrop
+            wakeAnchor
             mainStage
                 .ignoresSafeArea()
-
-            // 底部控制浮层：只占用自身区域，绝不用全屏透明层挡住上方按钮的焦点与点击
             overlayUI
                 .frame(maxWidth: .infinity, alignment: .bottom)
-
             if showMore {
                 moreMenu
             }
@@ -107,6 +84,35 @@ struct NowPlayingView: View {
     }
 
     // MARK: - 自动隐藏
+
+    private var backdrop: some View {
+        ZStack {
+            FluidArtworkBackground(
+                artwork: audio.artworkImage,
+                artworkURL: track?.artworkURL,
+                colors: palette,
+                playing: audio.isPlaying
+            )
+            .ignoresSafeArea()
+
+            Color.black.opacity(0.30)
+                .ignoresSafeArea()
+                .onTapGesture { wakeUI() }
+        }
+    }
+
+    /// UI 隐藏时的焦点锚点：遥控器按任意方向键即可重新唤醒控制条
+    @ViewBuilder
+    private var wakeAnchor: some View {
+        if !controlsVisible && !showMore {
+            Color.clear
+                .focusable()
+                .focused($focus, equals: .wake)
+                .onFocusChange { active in
+                    if active { wakeUI(restoreFocus: true) }
+                }
+        }
+    }
 
     private func wakeUI(restoreFocus: Bool = true) {
         idleTask?.cancel()
