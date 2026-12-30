@@ -28,7 +28,7 @@ struct NowPlayingView: View {
         ZStack {
             darkBackdrop
 
-            HStack(alignment: .center, spacing: 88) {
+            HStack(alignment: .center, spacing: 48) {
                 leftColumn
                     .frame(width: 580, alignment: .leading)
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -37,7 +37,7 @@ struct NowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .disabled(showMore || showQueue)
-            .padding(.horizontal, 50)
+            .padding(.horizontal, 36)
             // 顶部为导航栏留位，底部对称留白，整体垂直居中
             .padding(.top, 100)
             .padding(.bottom, 100)
@@ -501,11 +501,9 @@ private struct LyricsStage: View {
                         .foregroundColor(.white.opacity(0.45))
                 }
             } else {
-                lyricRow(-2)
                 lyricRow(-1)
                 CurrentLyricLine(index: idx)
                 lyricRow(1)
-                lyricRow(2)
             }
             Spacer(minLength: 0)
         }
@@ -527,9 +525,7 @@ private struct LyricsStage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("row-\(offset)")
         } else {
-            Text(" ")
-                .font(.system(size: near ? 48 : 42))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            EmptyView()
                 .id("empty-\(offset)")
         }
     }
@@ -557,23 +553,21 @@ private struct CurrentLyricLine: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Text(content)
-                    .font(.system(size: 56, weight: .bold))
-                    .foregroundColor(.white.opacity(0.55))
-                    .frame(width: geo.size.width, alignment: .leading)
-                Text(content)
-                    .font(.system(size: 68, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: geo.size.width, alignment: .leading)
-                    .mask(alignment: .leading) {
-                        Rectangle()
-                            .frame(width: geo.size.width * progress)
-                    }
-            }
-            .lineLimit(3)
-            .frame(width: geo.size.width, alignment: .leading)
-            .animation(.linear(duration: 0.1), value: progress)
+            let p = min(0.999, max(0.001, progress))
+            Text(content)
+                .font(.system(size: 56, weight: .bold))
+                .foregroundStyle(
+                    LinearGradient(
+                        stops: [
+                            Gradient.Stop(color: .white, location: max(0, p - 0.001)),
+                            Gradient.Stop(color: .white.opacity(0.55), location: min(1, p + 0.14))
+                        ],
+                        startPoint: .leading, endPoint: .trailing
+                    )
+                )
+                .lineLimit(3)
+                .frame(width: geo.size.width, alignment: .leading)
+                .animation(.linear(duration: 0.1), value: progress)
         }
         .frame(height: 132)
         .id("current")
