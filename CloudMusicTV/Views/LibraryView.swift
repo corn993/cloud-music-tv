@@ -29,8 +29,7 @@ struct LibraryView: View {
                         .foregroundColor(Theme.text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .background(Theme.surface.opacity(0.65), in: Capsule())
-                        .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+                        .tvGlass(cornerRadius: 999)
                         .frame(maxWidth: 320)
                     Spacer()
                     if !filtered.isEmpty {
@@ -104,7 +103,7 @@ struct LibraryView: View {
     }
 }
 
-/// 紧凑单行歌名样式：Apple Music 风格浅灰聚焦，当前歌曲 Music 红标识
+/// 紧凑单行歌名样式：液态玻璃聚焦，当前歌曲 Music 红标识
 private struct LibraryRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var isCurrent = false
@@ -114,14 +113,12 @@ private struct LibraryRowButtonStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(isFocused ? Color.white.opacity(0.16)
-                          : (isCurrent ? Theme.accent.opacity(0.12) : Color.clear))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isFocused ? Color.white.opacity(0.28) : Color.clear,
-                            lineWidth: isFocused ? 1 : 0)
+                isFocused || isCurrent
+                    ? AnyView(RoundedRectangle(cornerRadius: 12)
+                        .fill(Theme.accent.opacity(isCurrent ? 0.16 : 0.10))
+                        .overlay(RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.white.opacity(isFocused ? 0.45 : 0.20), lineWidth: 1)))
+                    : AnyView(Color.clear)
             )
             .scaleEffect(isFocused ? 1.008 : 1.0)
     }

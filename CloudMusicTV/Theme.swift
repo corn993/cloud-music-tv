@@ -22,15 +22,16 @@ enum Theme {
 
     static func card(_ focused: Bool = false) -> some View {
         RoundedRectangle(cornerRadius: 18)
-            .fill(focused ? surfaceElevated : surface.opacity(0.85))
+            .fill(.ultraThinMaterial)
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(focused ? Color.white.opacity(0.35) : border, lineWidth: focused ? 1.5 : 1)
+                    .stroke(Color.white.opacity(focused ? 0.75 : 0.24),
+                            lineWidth: focused ? 2 : 1)
             )
     }
 }
 
-/// Apple Music tvOS 胶囊按钮：聚焦时白底黑字，主按钮常态 Music 红，无彩色发光
+/// tvOS 27 液态玻璃胶囊按钮：聚焦时白底黑字，主按钮常态 Music 红
 struct TVPillButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var primary = false
@@ -40,37 +41,25 @@ struct TVPillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         return configuration.label
             .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-            .foregroundColor(isFocused ? Color.black : Color.white)
+            .foregroundColor(isFocused ? Color.black
+                             : (primary ? Color.white : (destructive ? Theme.danger : Color.white)))
             .padding(.horizontal, compact ? 14 : 26)
             .padding(.vertical, compact ? 6 : 12)
-            .background(
-                isFocused
-                    ? Color.white
-                    : (primary ? Theme.accent
-                       : (destructive ? Theme.danger.opacity(0.18) : Theme.surfaceElevated)),
-                in: Capsule()
-            )
+            .tvGlass(cornerRadius: 999,
+                     tint: primary ? Theme.accent : (destructive ? Theme.danger : .white),
+                     focused: isFocused, strong: primary)
             .scaleEffect(isFocused ? 1.04 : 1.0)
-            .shadow(color: isFocused ? Color.black.opacity(0.25) : .clear, radius: 8)
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
 
-/// Apple Music 风格列表行按钮：聚焦时浅灰提亮，无彩色描边
+/// 液态玻璃列表行按钮：聚焦时高光提亮
 struct AMListRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(isFocused ? Color.white.opacity(0.16) : Theme.surface.opacity(0.65))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(isFocused ? Color.white.opacity(0.28) : Color.clear,
-                            lineWidth: isFocused ? 1 : 0)
-            )
+            .tvGlass(cornerRadius: 16, focused: isFocused)
             .scaleEffect(isFocused ? 1.008 : 1.0)
     }
 }

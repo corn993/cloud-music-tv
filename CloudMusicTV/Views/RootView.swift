@@ -127,9 +127,7 @@ struct RootView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(Theme.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+        .tvGlass(cornerRadius: 24, tint: Theme.accent, strong: true)
     }
 
     func timeString(_ seconds: Double) -> String {
@@ -233,23 +231,15 @@ struct TrackRow: View {
     }
 }
 
-/// 整行歌曲按钮样式：Apple Music 风格深灰卡片，聚焦时浅灰提亮
+/// 整行歌曲按钮样式：液态玻璃卡片，聚焦时高光提亮
 struct TVTrackRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var highlighted = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(isFocused ? Color.white.opacity(0.16)
-                          : (highlighted ? Theme.accent.opacity(0.12) : Theme.surface.opacity(0.65)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(isFocused ? Color.white.opacity(0.28) : Color.clear,
-                            lineWidth: isFocused ? 1 : 0)
-            )
+            .tvGlass(cornerRadius: 16, tint: highlighted ? Theme.accent : .white,
+                     focused: isFocused, strong: highlighted)
             .scaleEffect(isFocused ? 1.008 : 1.0)
     }
 }

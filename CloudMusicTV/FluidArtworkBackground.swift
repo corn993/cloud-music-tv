@@ -77,14 +77,10 @@ struct FluidArtworkBackground: View {
                 .animation(flowAnimation, value: drift)
             }
 
-            // 暗角遮罩，保证全屏歌词始终可读
+            // 极轻的均匀氛围层：不做黑色暗角或黑色色块，让歌词悬浮在封面流光上
             LinearGradient(
-                colors: [Color.black.opacity(0.38), Color.black.opacity(0.16), Color.black.opacity(0.54)],
+                colors: [Color.black.opacity(0.10), Color.black.opacity(0.04), Color.black.opacity(0.14)],
                 startPoint: .top, endPoint: .bottom
-            )
-            RadialGradient(
-                colors: [Color.black.opacity(0.0), Color.black.opacity(0.32)],
-                center: .center, startRadius: 180, endRadius: 1000
             )
         }
         .onAppear { if playing { drift = true } }
