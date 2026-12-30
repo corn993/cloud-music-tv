@@ -364,9 +364,13 @@ final class AudioEngine: ObservableObject {
                     self.lyrics = LyricParser.parse(remote)
                     self.updateLyricIndex()
                 }
-                // 本地封面优先；缺失时用封面 API 补齐
-                if track.artworkURL == nil, let img = await MetadataService.shared.artwork(for: track),
-                   gen == self.playGeneration {
+                // 封面：先走封面 API（网易云/自定义），失败时回退网盘缩略图
+                // 统一解析成 UIImage 供大封面、背景与取色共用，避免多处以 AsyncImage 各自加载失败
+                var img = await MetadataService.shared.artwork(for: track)
+                if img == nil, let urlString = track.artworkURL {
+                    img = await MetadataService.shared.loadImage(urlString)
+                }
+                if let img = img, gen == self.playGeneration {
                     self.artworkImage = img
                     self.updateNowPlayingInfo()
                 }

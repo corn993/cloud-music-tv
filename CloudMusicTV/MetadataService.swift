@@ -78,7 +78,7 @@ final class MetadataService {
         return req
     }
 
-    private func loadImage(_ urlString: String) async -> UIImage? {
+    func loadImage(_ urlString: String) async -> UIImage? {
         guard let url = URL(string: urlString) else { return nil }
         guard let (data, resp) = try? await session.data(for: request(url)),
               (resp as? HTTPURLResponse)?.statusCode ?? 500 < 400 else { return nil }

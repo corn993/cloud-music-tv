@@ -31,7 +31,7 @@ struct SettingsView: View {
 
                         // 网盘账号
                         VStack(alignment: .leading, spacing: 16) {
-                            Label("网盘账号", systemImage: "cloud.fill")
+                            Label("网盘账号与音乐目录", systemImage: "cloud.fill")
                                 .font(.headline)
                                 .foregroundColor(Theme.accent)
 
@@ -62,16 +62,16 @@ struct SettingsView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                if account != nil {
-                                    Button("音乐目录") { store.openFlow(.folders(.baidu)) }
-                                        .buttonStyle(TVPillButtonStyle())
-                                    Button("断开") { store.disconnect(.baidu) }
-                                        .buttonStyle(TVPillButtonStyle(destructive: true))
-                                }
+                                Button("网盘目录") { store.openFlow(.folders(.baidu)) }
+                                    .buttonStyle(TVPillButtonStyle(primary: account != nil))
                                 Button(account == nil ? "扫码登录" : "重新扫码") {
                                     store.openFlow(.login(.baidu))
                                 }
                                 .buttonStyle(TVPillButtonStyle(primary: account == nil))
+                                if account != nil {
+                                    Button("断开") { store.disconnect(.baidu) }
+                                        .buttonStyle(TVPillButtonStyle(destructive: true))
+                                }
                             }
                         }
                         .padding(22)
