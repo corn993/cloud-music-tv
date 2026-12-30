@@ -1,19 +1,17 @@
 import SwiftUI
 
-/// 顶部导航：正在播放 → 封面流 → 曲库 → 收藏 → 设置（网盘目录入口在「设置」内）
+/// 顶部导航：正在播放 → 曲库 → 收藏 → 设置（网盘目录与 API 入口在「设置」内）
 enum MainTab: Int, CaseIterable, Identifiable {
     case nowPlaying = 0
-    case coverFlow = 1
-    case library = 2
-    case favorites = 3
-    case settings = 4
+    case library = 1
+    case favorites = 2
+    case settings = 3
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
         case .nowPlaying: return "正在播放"
-        case .coverFlow: return "封面流"
         case .library: return "曲库"
         case .favorites: return "收藏"
         case .settings: return "设置"
@@ -23,7 +21,6 @@ enum MainTab: Int, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .nowPlaying: return "waveform"
-        case .coverFlow: return "square.stack.3d.up.fill"
         case .library: return "music.note.list"
         case .favorites: return "heart.fill"
         case .settings: return "gearshape"
@@ -50,10 +47,6 @@ struct RootView: View {
                 NowPlayingView()
                     .tabItem { Label(MainTab.nowPlaying.title, systemImage: MainTab.nowPlaying.icon) }
                     .tag(MainTab.nowPlaying)
-
-                CoverFlowView()
-                    .tabItem { Label(MainTab.coverFlow.title, systemImage: MainTab.coverFlow.icon) }
-                    .tag(MainTab.coverFlow)
 
                 LibraryView()
                     .tabItem { Label(MainTab.library.title, systemImage: MainTab.library.icon) }

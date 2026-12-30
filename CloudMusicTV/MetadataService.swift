@@ -8,6 +8,13 @@ struct MetadataConfig: Codable {
     var lyricAPI: String = ""
     var coverAPI: String = ""
     var enabled: Bool = true
+    /// 歌词/封面可独立选择来源；nil 表示沿用 preset（兼容旧配置）
+    var lyricSource: String? = nil
+    var coverSource: String? = nil
+
+    var effectiveLyricSource: String { lyricSource ?? preset }
+    var effectiveCoverSource: String { coverSource ?? preset }
+    var isEnabled: Bool { enabled || effectiveLyricSource != "off" || effectiveCoverSource != "off" }
 }
 
 /// 通过可配置 API 补齐专辑封面与 LRC 歌词；本地同名 .lrc / cover 优先。
@@ -30,15 +37,22 @@ final class MetadataService {
 
     private init() {}
 
+    /// API 配置变更后清空缓存，下一首立即生效
+    func clearCache() {
+        lyricCache.removeAll()
+        artCache.removeAll()
+        songCache.removeAll()
+    }
+
     // MARK: - 对外接口
 
     /// 获取歌词文本（本地没有 .lrc 时调用）
     func lyrics(for track: Track) async -> String? {
         let cfg = TokenStore.shared.metadataConfig
-        guard cfg.enabled else { return nil }
+        guard cfg.isEnabled else { return nil }
         if let cached = lyricCache[track.id] { return cached }
         var text: String?
-        switch cfg.preset {
+        switch cfg.effectiveLyricSource {
         case "netease":
             if let match = await matchSong(track), let id = Int(match.id) {
                 text = await neteaseLyric(id)
@@ -55,10 +69,10 @@ final class MetadataService {
     /// 获取封面图（本地缩略图 / cover.jpg 缺失时调用）
     func artwork(for track: Track) async -> UIImage? {
         let cfg = TokenStore.shared.metadataConfig
-        guard cfg.enabled else { return nil }
+        guard cfg.isEnabled else { return nil }
         if let cached = artCache[track.id] { return cached }
         var image: UIImage?
-        switch cfg.preset {
+        switch cfg.effectiveCoverSource {
         case "netease":
             if let match = await matchSong(track), let urlString = match.coverURL {
                 image = await loadImage(urlString)

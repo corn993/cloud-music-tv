@@ -189,12 +189,16 @@ struct SettingsView: View {
 
     private func setPreset(_ preset: String) {
         config.preset = preset
+        config.lyricSource = preset
+        config.coverSource = preset
         config.enabled = preset != "off"
         saveConfig()
+        MetadataService.shared.clearCache()
     }
 
     private func saveConfig() {
         TokenStore.shared.metadataConfig = config
+        MetadataService.shared.clearCache()
     }
 
     private func restoreFocus() {

@@ -15,6 +15,7 @@ struct NowPlayingView: View {
     @State private var isFavorite = false
     @State private var showMore = false
     @State private var showQueue = false
+    @State private var showMetadata = false
 
     private var track: Track? { audio.current }
     private var palette: ArtworkColors {
@@ -28,14 +29,14 @@ struct NowPlayingView: View {
         ZStack {
             darkBackdrop
 
-            HStack(alignment: .top, spacing: 96) {
+            HStack(alignment: .top, spacing: 140) {
                 leftColumn
-                    .frame(width: 560, alignment: .leading)
+                    .frame(width: 630, alignment: .leading)
 
                 LyricsStage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .disabled(showMore || showQueue)
+            .disabled(showMore || showQueue || showMetadata)
             .padding(.horizontal, 80)
             .padding(.top, 100)
             .padding(.bottom, 30)
@@ -47,6 +48,9 @@ struct NowPlayingView: View {
             if showQueue {
                 queueMenu
             }
+            if showMetadata {
+                MetadataSettingsView { showMetadata = false }
+            }
         }
         .onAppear { syncFavorite() }
         .onChange(of: audio.current?.id) { _, _ in syncFavorite() }
@@ -54,6 +58,9 @@ struct NowPlayingView: View {
             if showing { menuFocus = .close }
         }
         .onChange(of: showQueue) { _, showing in
+            if showing { menuFocus = .close }
+        }
+        .onChange(of: showMetadata) { _, showing in
             if showing { menuFocus = .close }
         }
     }
@@ -91,7 +98,7 @@ struct NowPlayingView: View {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(track?.title ?? "未播放")
-                        .font(.system(size: 31, weight: .bold))
+                        .font(.system(size: 34, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                     Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "未知歌手")
@@ -157,7 +164,7 @@ struct NowPlayingView: View {
                 artPlaceholder
             }
         }
-        .frame(width: 500, height: 500)
+        .frame(width: 560, height: 560)
         .overlay(
             RoundedRectangle(cornerRadius: 18)
                 .stroke(Color.white.opacity(0.10), lineWidth: 1)
@@ -172,7 +179,7 @@ struct NowPlayingView: View {
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             Image(systemName: "music.note")
-                .font(.system(size: 92, weight: .light))
+                .font(.system(size: 104, weight: .light))
                 .foregroundColor(.white.opacity(0.55))
         }
         .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -228,6 +235,16 @@ struct NowPlayingView: View {
                 }
                 .buttonStyle(TVPillButtonStyle())
                 .focused($menuFocus, equals: .library)
+
+                Button {
+                    showMore = false
+                    showMetadata = true
+                } label: {
+                    Label("封面与歌词 API", systemImage: "music.mic")
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(TVPillButtonStyle())
 
                 Button {
                     showMore = false
@@ -319,10 +336,11 @@ struct NowPlayingView: View {
 
 // MARK: - 细进度条 + 时间 + 音质
 
-/// 独立订阅 10Hz 时钟；不参与按钮视图树，进度刷新不会重建控制按钮
+/// 独立订阅 10Hz 时钟；可聚焦并用遥控器左右键拖动进度，聚焦时高亮
 private struct TimelineBar: View {
     @EnvironmentObject var audio: AudioEngine
     @ObservedObject private var clock = PlaybackClock.shared
+    @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         VStack(spacing: 12) {
@@ -330,19 +348,39 @@ private struct TimelineBar: View {
                 let ratio = audio.duration > 0
                     ? min(1, max(0, clock.currentTime / audio.duration)) : 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.18))
-                        .frame(height: 6)
-                    Capsule().fill(Color.white)
-                        .frame(width: max(6, geo.size.width * ratio), height: 6)
+                    Capsule().fill(Color.white.opacity(isFocused ? 0.32 : 0.18))
+                        .frame(height: isFocused ? 10 : 6)
+                    Capsule().fill(isFocused ? Color.white : Theme.accent)
+                        .frame(width: max(6, geo.size.width * ratio), height: isFocused ? 10 : 6)
+                    if isFocused {
+                        Circle().fill(Color.white)
+                            .frame(width: 22, height: 22)
+                            .offset(x: max(0, geo.size.width * ratio - 11))
+                            .shadow(color: .black.opacity(0.35), radius: 4)
+                    }
                 }
-                .frame(height: 20, alignment: .center)
+                .frame(height: 24, alignment: .center)
+                .padding(.horizontal, isFocused ? 11 : 0)
+                .overlay(
+                    Capsule().stroke(Color.white.opacity(isFocused ? 0.75 : 0),
+                                     lineWidth: isFocused ? 1.5 : 0)
+                )
+                .contentShape(Rectangle())
             }
-            .frame(height: 20)
+            .frame(height: 24)
+            .focusable()
+            .onMoveCommand { dir in
+                switch dir {
+                case .left: audio.seek(to: audio.currentTime - 5)
+                case .right: audio.seek(to: audio.currentTime + 5)
+                default: break
+                }
+            }
 
             HStack(spacing: 8) {
                 Text(format(clock.currentTime))
                     .font(.system(size: 16, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.58))
+                    .foregroundColor(isFocused ? .white : .white.opacity(0.58))
                 Spacer(minLength: 0)
                 Text(audio.qualityBadge)
                     .font(.system(size: 14, weight: .semibold))
@@ -351,7 +389,7 @@ private struct TimelineBar: View {
                 Spacer(minLength: 0)
                 Text("-" + format(max(0, audio.duration - clock.currentTime)))
                     .font(.system(size: 16, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.58))
+                    .foregroundColor(isFocused ? .white : .white.opacity(0.58))
             }
         }
     }
@@ -370,17 +408,17 @@ private struct ControlRow: View {
     @EnvironmentObject var audio: AudioEngine
 
     var body: some View {
-        HStack(spacing: 40) {
-            ControlButton(icon: "shuffle", size: 24, active: audio.shuffle) {
+        HStack(spacing: 44) {
+            ControlButton(icon: "shuffle", size: 26, active: audio.shuffle) {
                 audio.setShuffle(!audio.shuffle)
             }
-            ControlButton(icon: "backward.fill", size: 30) { audio.previous() }
+            ControlButton(icon: "backward.fill", size: 33) { audio.previous() }
             ControlButton(icon: audio.isLoading ? "ellipsis"
                           : (audio.isPlaying ? "pause.fill" : "play.fill"),
-                          size: 38, primary: true) { audio.toggle() }
-            ControlButton(icon: "forward.fill", size: 30) { audio.next() }
+                          size: 42, primary: true) { audio.toggle() }
+            ControlButton(icon: "forward.fill", size: 33) { audio.next() }
             ControlButton(icon: audio.repeatMode == .one ? "repeat.1" : "repeat",
-                          size: 24, active: audio.repeatMode != .off) {
+                          size: 26, active: audio.repeatMode != .off) {
                 audio.cycleRepeatMode()
             }
         }
@@ -414,7 +452,7 @@ private struct ControlButtonStyle: ButtonStyle {
         configuration.label
             .foregroundColor(isFocused ? Color.black
                              : (active ? Theme.accent : Color.white))
-            .frame(width: primary ? 94 : 80, height: primary ? 84 : 72)
+            .frame(width: primary ? 104 : 88, height: primary ? 92 : 78)
             .background(
                 isFocused ? Color.white
                     : (primary ? Color.white.opacity(0.14) : Color.clear),
