@@ -240,17 +240,37 @@ final class AudioEngine: ObservableObject {
     @Published var errorMessage: String?
     /// 播放诊断日志（仅内部记录，界面不再展示）
     @Published var diagnosticLog: [String] = []
-    /// 遥控器媒体键按下时回调，用于唤醒播放页自动隐藏的控制 UI
-    var onRemoteInteraction: (() -> Void)?
     @Published var isLoading = false
     @Published var lyrics: [LyricLine] = []
     @Published var currentLyricIndex: Int = -1
     @Published var artworkImage: UIImage?
+    /// 根据文件大小与时长估算的码率（kbps）
+    @Published var bitrateKbps: Int = 0
 
     /// 当前正在播放的歌词文本（供曲目信息与迷你信息条展示）
     var currentLyricText: String {
         guard lyrics.indices.contains(currentLyricIndex) else { return "" }
         return lyrics[currentLyricIndex].text
+    }
+
+    /// 按码率与编码格式显示歌曲音质徽标
+    var qualityBadge: String {
+        let ext = current?.item.lowercaseExtension ?? ""
+        let format = ext.uppercased()
+        let kbps = bitrateKbps
+        let lossless = ["flac", "wav", "alac", "aiff", "aif"].contains(ext)
+        if lossless {
+            let level = kbps >= 1400 ? "无损" : (kbps >= 700 ? "Hi-Res 无损" : "无损")
+            return kbps > 0 ? "\(level) · \(format) \(kbps) kbps" : "\(level) · \(format)"
+        }
+        let level: String
+        if kbps >= 320 { level = "极高音质" }
+        else if kbps >= 192 { level = "高音质" }
+        else if kbps >= 128 { level = "标准音质" }
+        else if kbps > 0 { level = "低码率" }
+        else { level = "" }
+        if level.isEmpty { return format.isEmpty ? "音质未知" : format }
+        return format.isEmpty ? "\(level) · \(kbps) kbps" : "\(level) · \(format) \(kbps) kbps"
     }
 
     private var player: AVPlayer?
@@ -288,21 +308,16 @@ final class AudioEngine: ObservableObject {
     /// 注册 Apple TV 遥控器 / 系统「正在播放」面板的媒体命令
     private func setupRemoteCommands() {
         let cc = MPRemoteCommandCenter.shared()
-        cc.playCommand.addTarget { [weak self] _ in self?.resume(); self?.notifyRemoteInteraction(); return .success }
-        cc.pauseCommand.addTarget { [weak self] _ in self?.pause(); self?.notifyRemoteInteraction(); return .success }
-        cc.togglePlayPauseCommand.addTarget { [weak self] _ in self?.toggle(); self?.notifyRemoteInteraction(); return .success }
-        cc.nextTrackCommand.addTarget { [weak self] _ in self?.next(); self?.notifyRemoteInteraction(); return .success }
-        cc.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); self?.notifyRemoteInteraction(); return .success }
+        cc.playCommand.addTarget { [weak self] _ in self?.resume(); return .success }
+        cc.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
+        cc.togglePlayPauseCommand.addTarget { [weak self] _ in self?.toggle(); return .success }
+        cc.nextTrackCommand.addTarget { [weak self] _ in self?.next(); return .success }
+        cc.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); return .success }
         cc.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             self?.seek(to: e.positionTime)
-            self?.notifyRemoteInteraction()
             return .success
         }
-    }
-
-    private func notifyRemoteInteraction() {
-        DispatchQueue.main.async { [weak self] in self?.onRemoteInteraction?() }
     }
 
     /// 同步系统「正在播放」信息：遥控器长按播放键弹出的面板、控制中心会显示当前歌曲与拖动进度
@@ -348,6 +363,7 @@ final class AudioEngine: ObservableObject {
         lyrics = []
         currentLyricIndex = -1
         artworkImage = nil
+        bitrateKbps = 0
         lastInfoSecond = -2
         updateNowPlayingInfo()
         log("曲目：\(track.name)｜\(track.item.lowercaseExtension.uppercased())｜\(track.size) 字节｜fs_id=\(track.item.id)")
@@ -458,11 +474,13 @@ final class AudioEngine: ObservableObject {
         p.play()
         isPlaying = true
         updateNowPlayingInfo()
-        timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.3, preferredTimescale: 600), queue: .main) { [weak self] time in
+        // 10Hz 刷新：进度条与歌词逐字渐亮更顺滑，同时避免 60Hz 带来的 SwiftUI 重绘压力
+        timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] time in
             guard let self = self else { return }
             self.currentTime = time.seconds
             if let d = p.currentItem?.duration.seconds, d.isFinite && d > 0, abs(self.duration - d) > 0.5 {
                 self.duration = d
+                self.updateBitrate()
             }
             self.updateLyricIndex()
             let sec = Int(self.currentTime)
@@ -471,6 +489,14 @@ final class AudioEngine: ObservableObject {
                 self.updateNowPlayingInfo()
             }
         }
+    }
+
+    /// 由文件字节数与播放时长估算平均码率
+    private func updateBitrate() {
+        guard let size = current?.size, size > 0,
+              duration.isFinite, duration > 1 else { return }
+        let kbps = Int((Double(size) * 8.0 / duration) / 1000.0)
+        if kbps > 0 && kbps != bitrateKbps { bitrateKbps = kbps }
     }
 
     /// 把 AVError 的 code、domain、原因全部转成可读文字，便于红字诊断
@@ -497,9 +523,17 @@ final class AudioEngine: ObservableObject {
 
     private func updateLyricIndex() {
         guard !lyrics.isEmpty else { currentLyricIndex = -1; return }
-        var idx = -1
-        for (i, line) in lyrics.enumerated() {
-            if line.time <= currentTime + 0.15 { idx = i } else { break }
+        // 二分查找，10Hz 刷新时开销可忽略
+        let target = currentTime + 0.15
+        var lo = 0, hi = lyrics.count - 1, idx = -1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if lyrics[mid].time <= target {
+                idx = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
         }
         if idx != currentLyricIndex { currentLyricIndex = idx }
     }

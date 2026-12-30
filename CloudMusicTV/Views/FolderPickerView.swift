@@ -57,7 +57,7 @@ struct FolderPickerView: View {
                             .buttonStyle(TVPillButtonStyle())
                     }
                     .padding(14)
-                    .background(Theme.gold.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    .tvGlass(cornerRadius: 14, tint: Theme.gold)
                 }
 
                 if let err = errorMessage {
@@ -71,7 +71,7 @@ struct FolderPickerView: View {
                             .buttonStyle(TVPillButtonStyle())
                     }
                     .padding(14)
-                    .background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    .tvGlass(cornerRadius: 14, tint: Theme.danger)
                 }
 
                 // 主体：左侧已添加目录，右侧文件夹浏览
@@ -127,11 +127,7 @@ struct FolderPickerView: View {
                                             .buttonStyle(.plain)
                                         }
                                         .padding(14)
-                                        .background(Theme.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 14)
-                                                .stroke(Theme.border, lineWidth: 1)
-                                        )
+                                        .tvGlass(cornerRadius: 14)
                                     }
                                 }
                             }
@@ -139,8 +135,7 @@ struct FolderPickerView: View {
                     }
                     .frame(width: 420)
                     .padding(18)
-                    .background(Theme.surface.opacity(0.35), in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.border, lineWidth: 1))
+                    .tvGlass(cornerRadius: 20)
 
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 14) {
@@ -172,7 +167,7 @@ struct FolderPickerView: View {
                         }
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
-                        .background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                        .tvGlass(cornerRadius: 12, tint: Theme.accent)
 
                         ScrollView {
                             LazyVStack(spacing: 10) {
@@ -202,8 +197,7 @@ struct FolderPickerView: View {
                                             .buttonStyle(TVPillButtonStyle())
                                     }
                                     .padding(14)
-                                    .background(Theme.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
+                                    .tvGlass(cornerRadius: 14)
                                 }
                                 if items.isEmpty && !loading && errorMessage == nil {
                                     Text("此目录下没有子文件夹，可直接点「添加此目录」")
@@ -216,8 +210,7 @@ struct FolderPickerView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(18)
-                    .background(Theme.surface.opacity(0.35), in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.border, lineWidth: 1))
+                    .tvGlass(cornerRadius: 20)
                 }
             }
             .padding(50)

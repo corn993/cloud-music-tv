@@ -1,24 +1,24 @@
 import SwiftUI
 
+enum NowPlayingFocus: Hashable {
+    case favorite, more, shuffle, previous, playPause, next, repeatMode, seek
+}
+
+private enum MoreMenuFocus: Hashable {
+    case close, favorite, library
+}
+
 /// tvOS 27 液态玻璃风格沉浸播放页：
-/// - 专辑图模糊 + 封面取色流光背景，无黑色压暗层
-/// - 右侧歌词纯文字悬浮，去掉黑色遮罩与黑色光晕
-/// - 底部「液态玻璃」控制坞常驻可见：进度条 + 时间 + 随机/上下曲/播放暂停/循环
+/// - 高通透液态玻璃控制坞常驻显示（无自动隐藏代码）
+/// - 歌词纯文字悬浮在专辑流光背景上，无黑色遮罩/光晕；当前行独立渲染保证流畅
+/// - 封面歌名下方按码率显示歌曲音质
 struct NowPlayingView: View {
     @EnvironmentObject var audio: AudioEngine
     @EnvironmentObject var router: NavRouter
-    @FocusState private var focus: FocusArea?
-    @FocusState private var menuFocus: MenuFocus?
+    @FocusState private var focus: NowPlayingFocus?
+    @FocusState private var menuFocus: MoreMenuFocus?
     @State private var isFavorite = false
     @State private var showMore = false
-
-    enum FocusArea: Hashable {
-        case favorite, more, shuffle, previous, playPause, next, repeatMode, seek
-    }
-
-    enum MenuFocus: Hashable {
-        case close, favorite, library
-    }
 
     private var track: Track? { audio.current }
     private var palette: ArtworkColors {
@@ -32,20 +32,12 @@ struct NowPlayingView: View {
         ZStack(alignment: .bottom) {
             backdrop
             mainStage
-            glassDock
+            GlassDock(focus: $focus, palette: palette)
             if showMore {
                 moreMenu
             }
         }
-        .onAppear {
-            syncFavorite()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                if self.focus == nil { self.focus = .playPause }
-            }
-        }
-        .onDisappear {
-            audio.onRemoteInteraction = nil
-        }
+        .onAppear { syncFavorite() }
         .onChange(of: audio.current?.id) { _, _ in syncFavorite() }
         .onChange(of: showMore) { _, showing in
             if showing {
@@ -86,7 +78,6 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 80)
-            // 给底部玻璃控制坞留出空间，互不遮挡
             .padding(.top, 90)
             .padding(.bottom, 245)
 
@@ -96,7 +87,7 @@ struct NowPlayingView: View {
     }
 
     private var trackColumn: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 20) {
             bigArtwork
 
             VStack(alignment: .leading, spacing: 6) {
@@ -110,6 +101,9 @@ struct NowPlayingView: View {
                     .foregroundColor(.white.opacity(0.80))
                     .lineLimit(1)
             }
+
+            // 按歌曲码率显示音质
+            QualityBadge()
 
             HStack(spacing: 18) {
                 Button {
@@ -130,6 +124,7 @@ struct NowPlayingView: View {
                 .buttonStyle(TVGlassIconButtonStyle(tint: palette.primary))
                 .focused($focus, equals: .more)
             }
+            .padding(.top, 2)
         }
     }
 
@@ -160,18 +155,18 @@ struct NowPlayingView: View {
                 artPlaceholder
             }
         }
-        .frame(width: 460, height: 460)
+        .frame(width: 440, height: 440)
         .overlay(
             RoundedRectangle(cornerRadius: 26)
                 .stroke(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.08), Color.white.opacity(0.30)],
+                        colors: [Color.white.opacity(0.50), Color.white.opacity(0.06), Color.white.opacity(0.24)],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     ),
                     lineWidth: 1.5
                 )
         )
-        .shadow(color: .black.opacity(0.28), radius: 28, y: 14)
+        .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
     }
 
     private var artPlaceholder: some View {
@@ -187,96 +182,11 @@ struct NowPlayingView: View {
         .clipShape(RoundedRectangle(cornerRadius: 26))
     }
 
-    // MARK: - 常驻液态玻璃控制坞
-
-    private var glassDock: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 44) {
-                dockButton("shuffle", size: 24, active: audio.shuffle,
-                           focused: focus == .shuffle) { audio.setShuffle(!audio.shuffle) }
-                    .focused($focus, equals: .shuffle)
-
-                dockButton("backward.fill", size: 30, focused: focus == .previous) {
-                    audio.previous()
-                }
-                .focused($focus, equals: .previous)
-
-                dockButton(audio.isLoading ? "ellipsis"
-                           : (audio.isPlaying ? "pause.fill" : "play.fill"),
-                           size: 40, primary: true, focused: focus == .playPause) {
-                    audio.toggle()
-                }
-                .focused($focus, equals: .playPause)
-
-                dockButton("forward.fill", size: 30, focused: focus == .next) {
-                    audio.next()
-                }
-                .focused($focus, equals: .next)
-
-                dockButton(audio.repeatMode == .one ? "repeat.1" : "repeat",
-                           size: 24, active: audio.repeatMode != .off,
-                           focused: focus == .repeatMode) {
-                    audio.cycleRepeatMode()
-                }
-                .focused($focus, equals: .repeatMode)
-            }
-            .frame(maxWidth: .infinity)
-
-            HStack(spacing: 18) {
-                Text(format(audio.currentTime))
-                    .font(.system(size: 20, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.94))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: 84, alignment: .trailing)
-
-                TVSeekBar(step: 5)
-                    .frame(maxWidth: 1180)
-                    .focused($focus, equals: .seek)
-
-                Text(format(audio.duration))
-                    .font(.system(size: 20, weight: .medium).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.76))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: 84, alignment: .leading)
-            }
-            .padding(.horizontal, 10)
-        }
-        .padding(.horizontal, 44)
-        .padding(.vertical, 20)
-        .frame(maxWidth: 1420)
-        .tvGlass(cornerRadius: 36, tint: palette.primary, focused: focus != nil, strong: true)
-        .padding(.horizontal, 80)
-        .padding(.bottom, 48)
-    }
-
-    private func dockButton(_ icon: String, size: CGFloat,
-                            primary: Bool = false, active: Bool = false,
-                            focused: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size, weight: .semibold))
-                .foregroundColor(focused ? .black
-                                 : (active ? Theme.accent : .white))
-                .frame(width: primary ? 86 : 68, height: primary ? 62 : 54)
-                .tvGlass(cornerRadius: 20, tint: primary ? Theme.accent : .white,
-                         focused: focused, strong: primary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func format(_ seconds: Double) -> String {
-        guard seconds.isFinite && seconds >= 0 else { return "0:00" }
-        let s = Int(seconds)
-        return String(format: "%d:%02d", s / 60, s % 60)
-    }
-
     // MARK: - 更多操作面板
 
     private var moreMenu: some View {
         ZStack {
-            Color.black.opacity(0.28)
+            Color.black.opacity(0.22)
                 .ignoresSafeArea()
                 .onTapGesture { showMore = false }
 
@@ -335,7 +245,115 @@ struct NowPlayingView: View {
     }
 }
 
-/// 右侧大歌词：纯文字悬浮在专辑流光背景上，不使用黑色遮罩或黑色光晕
+/// 歌曲音质徽标：由文件大小 / 时长估算码率，按编码与码率分级显示
+private struct QualityBadge: View {
+    @EnvironmentObject var audio: AudioEngine
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 15, weight: .semibold))
+            Text(audio.qualityBadge)
+                .font(.system(size: 18, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .foregroundColor(.white.opacity(0.92))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .tvGlass(cornerRadius: 999, tint: Theme.accent)
+    }
+}
+
+/// 常驻液态玻璃控制坞：独立子视图，10Hz 时间刷新只重绘本视图，不带动整页
+private struct GlassDock: View {
+    @EnvironmentObject var audio: AudioEngine
+    @FocusState.Binding var focus: NowPlayingFocus?
+    let palette: ArtworkColors
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 44) {
+                DockButton(icon: "shuffle", size: 24, active: audio.shuffle,
+                           focus: $focus, area: .shuffle) { audio.setShuffle(!audio.shuffle) }
+                DockButton(icon: "backward.fill", size: 30,
+                           focus: $focus, area: .previous) { audio.previous() }
+                DockButton(icon: audio.isLoading ? "ellipsis"
+                           : (audio.isPlaying ? "pause.fill" : "play.fill"),
+                           size: 40, primary: true, focus: $focus, area: .playPause) {
+                    audio.toggle()
+                }
+                DockButton(icon: "forward.fill", size: 30,
+                           focus: $focus, area: .next) { audio.next() }
+                DockButton(icon: audio.repeatMode == .one ? "repeat.1" : "repeat",
+                           size: 24, active: audio.repeatMode != .off,
+                           focus: $focus, area: .repeatMode) { audio.cycleRepeatMode() }
+            }
+            .frame(maxWidth: .infinity)
+
+            HStack(spacing: 18) {
+                Text(format(audio.currentTime))
+                    .font(.system(size: 20, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.94))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 84, alignment: .trailing)
+
+                TVSeekBar(step: 5)
+                    .frame(maxWidth: 1180)
+                    .focused($focus, equals: .seek)
+
+                Text(format(audio.duration))
+                    .font(.system(size: 20, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.76))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 84, alignment: .leading)
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.horizontal, 44)
+        .padding(.vertical, 20)
+        .frame(maxWidth: 1420)
+        .tvGlass(cornerRadius: 36, tint: palette.primary, focused: focus != nil, strong: true)
+        .padding(.horizontal, 80)
+        .padding(.bottom, 48)
+    }
+
+    private func format(_ seconds: Double) -> String {
+        guard seconds.isFinite && seconds >= 0 else { return "0:00" }
+        let s = Int(seconds)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+private struct DockButton: View {
+    @Environment(\.isFocused) private var envFocused
+    let icon: String
+    let size: CGFloat
+    var primary = false
+    var active = false
+    @FocusState.Binding var focus: NowPlayingFocus?
+    let area: NowPlayingFocus
+    let action: () -> Void
+
+    private var isFocused: Bool { envFocused || focus == area }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundColor(isFocused ? .black : (active ? Theme.accent : .white))
+                .frame(width: primary ? 86 : 68, height: primary ? 62 : 54)
+                .tvGlass(cornerRadius: 20, tint: primary ? Theme.accent : .white,
+                         focused: isFocused, strong: primary)
+        }
+        .buttonStyle(.plain)
+        .focused($focus, equals: area)
+    }
+}
+
+/// 右侧大歌词：纯文字悬浮在专辑流光背景上；当前句独立子视图，逐字渐亮不卡顿
 private struct LyricsStage: View {
     @EnvironmentObject var audio: AudioEngine
 
@@ -357,13 +375,13 @@ private struct LyricsStage: View {
                 .frame(maxWidth: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 20) {
-                    slot(-1)
-                    slot(0)
-                    slot(1)
-                    slot(2)
+                    lyricSlot(-1)
+                    CurrentLyricLine(index: idx)
+                    lyricSlot(1)
+                    lyricSlot(2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.easeInOut(duration: 0.3), value: audio.currentLyricIndex)
+                .animation(.easeInOut(duration: 0.25), value: idx)
             }
             Spacer(minLength: 0)
         }
@@ -372,37 +390,18 @@ private struct LyricsStage: View {
     }
 
     @ViewBuilder
-    private func slot(_ offset: Int) -> some View {
+    private func lyricSlot(_ offset: Int) -> some View {
         let i = idx + offset
         if audio.lyrics.indices.contains(i) {
             let content = audio.lyrics[i].text.isEmpty ? "♪" : audio.lyrics[i].text
-            switch offset {
-            case 0:
-                ZStack(alignment: .leading) {
-                    Text(content)
-                        .font(.system(size: 88, weight: .bold))
-                        .foregroundColor(.white.opacity(0.48))
-                    Text(content)
-                        .font(.system(size: 88, weight: .bold))
-                        .foregroundColor(.white)
-                        .mask(
-                            GeometryReader { g in
-                                Rectangle()
-                                    .frame(width: g.size.width * revealProgress(i), alignment: .leading)
-                            }
-                        )
-                }
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id("current")
-            case 1:
+            if offset == 1 {
                 Text(content)
                     .font(.system(size: 62, weight: .semibold))
                     .foregroundColor(.white.opacity(0.76))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .id("next")
-            default:
+            } else {
                 Text(content)
                     .font(.system(size: 40, weight: .regular))
                     .foregroundColor(.white.opacity(0.30))
@@ -412,18 +411,52 @@ private struct LyricsStage: View {
             }
         } else {
             Text(" ")
-                .font(.system(size: offset == 0 ? 88 : (offset == 1 ? 62 : 40)))
+                .font(.system(size: offset == 1 ? 62 : 40))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("empty-\(offset)")
         }
     }
+}
 
-    private func revealProgress(_ index: Int) -> CGFloat {
+/// 当前歌词行：唯一订阅 currentTime 的歌词子视图，只重绘这一行
+private struct CurrentLyricLine: View {
+    @EnvironmentObject var audio: AudioEngine
+    let index: Int
+
+    private var content: String {
+        guard audio.lyrics.indices.contains(index) else { return " " }
+        let text = audio.lyrics[index].text
+        return text.isEmpty ? "♪" : text
+    }
+
+    private var progress: CGFloat {
         guard audio.lyrics.indices.contains(index) else { return 1 }
         let start = audio.lyrics[index].time
         let end = index + 1 < audio.lyrics.count ? audio.lyrics[index + 1].time : start + 4
         let span = max(0.6, min(end - start, 8))
         return CGFloat(min(1, max(0, (audio.currentTime - start) / span)))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Text(content)
+                    .font(.system(size: 88, weight: .bold))
+                    .foregroundColor(.white.opacity(0.48))
+                Text(content)
+                    .font(.system(size: 88, weight: .bold))
+                    .foregroundColor(.white)
+                    .mask(
+                        Rectangle()
+                            .frame(width: geo.size.width * progress, alignment: .leading)
+                    )
+            }
+            .lineLimit(2)
+            .frame(width: geo.size.width, alignment: .leading)
+            .animation(.linear(duration: 0.1), value: progress)
+        }
+        .frame(height: 108)
+        .id("current")
     }
 }
 
@@ -441,14 +474,14 @@ struct TVSeekBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.32))
+                Capsule().fill(Color.white.opacity(0.30))
                     .frame(height: isFocused ? 10 : 7)
                 Capsule().fill(Theme.accent)
                     .frame(width: max(7, geo.size.width * progress), height: isFocused ? 10 : 7)
                 Circle().fill(Color.white)
                     .frame(width: isFocused ? 22 : 12, height: isFocused ? 22 : 12)
                     .offset(x: max(0, geo.size.width * progress - (isFocused ? 11 : 6)))
-                    .shadow(color: .black.opacity(0.25), radius: 4)
+                    .shadow(color: .black.opacity(0.20), radius: 4)
             }
             .frame(height: 40, alignment: .center)
             .contentShape(Rectangle())
@@ -465,7 +498,7 @@ struct TVSeekBar: View {
     }
 }
 
-/// 封面下方星标 / 更多小按钮：液态玻璃圆片，聚焦白底黑图标
+/// 封面下方星标 / 更多小按钮：高通透液态玻璃圆片，聚焦白底黑图标
 private struct TVGlassIconButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var envFocused
     var tint: Color = .white

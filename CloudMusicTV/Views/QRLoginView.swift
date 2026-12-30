@@ -43,8 +43,7 @@ struct QRLoginView: View {
                                 .foregroundColor(Theme.gold)
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 8)
-                                .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                                .tvGlass(cornerRadius: 12, tint: Theme.gold)
                         }
                         Text("3. 在手机上点「允许授权」，电视自动进入音乐目录选择")
                             .foregroundColor(Theme.text)

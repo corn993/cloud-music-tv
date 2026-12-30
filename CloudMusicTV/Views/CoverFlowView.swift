@@ -156,7 +156,7 @@ struct CoverFlowView: View {
     private func coverArt(_ album: AlbumGroup) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 18)
-                .fill(Theme.surfaceElevated)
+                .fill(.ultraThinMaterial)
             if let urlString = album.coverURL, let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
@@ -173,7 +173,7 @@ struct CoverFlowView: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                .stroke(Color.white.opacity(0.30), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.5), radius: 22, y: 12)
     }

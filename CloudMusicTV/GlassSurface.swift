@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// tvOS 27「液态玻璃」表面：
-/// - 使用 Xcode 26+ 编译时自动采用系统原生 .glassEffect
-/// - 当前 tvOS 17 SDK 编译时，以材质模糊 + 镜面高光 + 折射高光描边还原同样观感
+/// tvOS 27「液态玻璃」高通透表面：
+/// - Xcode 26+ 编译时自动采用系统原生 .glassEffect
+/// - 当前 tvOS 17 SDK 编译时，以超薄模糊 + 极淡高光 + 细亮折射边还原同样的通透感
 struct TVGlassSurface: ViewModifier {
     var cornerRadius: CGFloat = 24
     var tint: Color = .white
@@ -15,16 +15,16 @@ struct TVGlassSurface: ViewModifier {
             content
                 .glassEffect(
                     focused
-                        ? .regular.tint(Color.white.opacity(0.32)).interactive()
-                        : .regular.tint(tint.opacity(strong ? 0.18 : 0.10)).interactive(),
+                        ? .regular.tint(Color.white.opacity(0.20)).interactive()
+                        : .regular.tint(tint.opacity(strong ? 0.08 : 0.04)).interactive(),
                     in: RoundedRectangle(cornerRadius: cornerRadius)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius)
-                        .stroke(Color.white.opacity(focused ? 0.85 : 0.30),
+                        .stroke(Color.white.opacity(focused ? 0.75 : 0.22),
                                 lineWidth: focused ? 2 : 1)
                 )
-                .shadow(color: .black.opacity(0.25), radius: focused ? 24 : 14, y: 8)
+                .shadow(color: .black.opacity(0.16), radius: focused ? 20 : 12, y: 6)
         } else {
             glassFallback(content)
         }
@@ -39,21 +39,22 @@ struct TVGlassSurface: ViewModifier {
         content
             .background(
                 ZStack {
+                    // 高通透材质：仅轻微模糊背景，不叠加发白的实色
                     shape.fill(.ultraThinMaterial)
                     shape.fill(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(focused ? 0.32 : (strong ? 0.22 : 0.14)),
-                                tint.opacity(focused ? 0.20 : (strong ? 0.12 : 0.06)),
-                                Color.white.opacity(0.03)
+                                Color.white.opacity(focused ? 0.20 : (strong ? 0.09 : 0.05)),
+                                tint.opacity(focused ? 0.10 : (strong ? 0.05 : 0.02)),
+                                Color.white.opacity(0.01)
                             ],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         )
                     )
-                    // 顶部镜面高光：模拟液态玻璃上沿的折射光带
+                    // 上沿极淡镜面高光：保留玻璃轮廓，不产生黑底或白雾
                     shape.fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.34), Color.white.opacity(0.0)],
+                            colors: [Color.white.opacity(0.16), Color.white.opacity(0.0)],
                             startPoint: .top, endPoint: .center
                         )
                     )
@@ -64,16 +65,16 @@ struct TVGlassSurface: ViewModifier {
                 shape.stroke(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(focused ? 0.95 : 0.52),
-                            Color.white.opacity(0.10),
-                            Color.white.opacity(focused ? 0.72 : 0.26)
+                            Color.white.opacity(focused ? 0.85 : 0.34),
+                            Color.white.opacity(0.06),
+                            Color.white.opacity(focused ? 0.50 : 0.14)
                         ],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     ),
-                    lineWidth: focused ? 2.2 : 1.2
+                    lineWidth: focused ? 1.8 : 1
                 )
             )
-            .shadow(color: .black.opacity(0.30), radius: focused ? 26 : 16, y: 10)
+            .shadow(color: .black.opacity(0.16), radius: focused ? 20 : 12, y: 6)
     }
 }
 
