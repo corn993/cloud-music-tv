@@ -1,19 +1,19 @@
 import SwiftUI
 
-/// 全局 Apple Music (tvOS) 设计语言：
-/// 纯黑背景 + 系统深灰卡片 + Apple Music 标志红 + 白色焦点高亮（无彩色发光描边）
+/// 全局 tvOS 27 设计语言（与正在播放页统一）：
+/// 深灰近黑背景 + 高通透渐变玻璃卡片 + Apple Music 红 + 聚焦白底黑字（无系统材质层闪烁风险）
 enum Theme {
-    static let bgTop = Color(red: 0.035, green: 0.035, blue: 0.043)        // #09090B
-    static let bgBottom = Color.black                                      // #000000
-    static let surface = Color(red: 0.110, green: 0.110, blue: 0.118)      // #1C1C1E
+    static let bgTop = Color(red: 0.055, green: 0.060, blue: 0.072)
+    static let bgBottom = Color.black
+    static let surface = Color(white: 0.11)
     static let surfaceLight = Color.white.opacity(0.08)
-    static let surfaceElevated = Color(red: 0.173, green: 0.173, blue: 0.188) // #2C2C2E
-    static let border = Color.white.opacity(0.08)
+    static let surfaceElevated = Color(white: 0.15)
+    static let border = Color.white.opacity(0.14)
     static let accent = Color(red: 0.988, green: 0.235, blue: 0.267)       // #FC3C44 Apple Music Red
-    static let accentDeep = Color(red: 0.78, green: 0.09, blue: 0.18)      // #C7172E
-    static let gold = Color(red: 1.0, green: 0.62, blue: 0.20)             // #FF9F33 系统橙
+    static let accentDeep = Color(red: 0.78, green: 0.09, blue: 0.18)
+    static let gold = Color(red: 1.0, green: 0.62, blue: 0.20)
     static let text = Color.white
-    static let textSecondary = Color.white.opacity(0.6)
+    static let textSecondary = Color.white.opacity(0.62)
     static let danger = Color(red: 1.0, green: 0.32, blue: 0.36)
 
     static var backgroundGradient: LinearGradient {
@@ -22,16 +22,20 @@ enum Theme {
 
     static func card(_ focused: Bool = false) -> some View {
         RoundedRectangle(cornerRadius: 18)
-            .fill(.ultraThinMaterial)
+            .fill(LinearGradient(
+                colors: [Color.white.opacity(focused ? 0.22 : 0.09),
+                         Color.black.opacity(0.10)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ))
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.white.opacity(focused ? 0.75 : 0.24),
-                            lineWidth: focused ? 2 : 1)
+                    .stroke(Color.white.opacity(focused ? 0.80 : 0.20),
+                            lineWidth: focused ? 1.8 : 1)
             )
     }
 }
 
-/// tvOS 27 液态玻璃胶囊按钮：聚焦时白底黑字，主按钮常态 Music 红
+/// tvOS 27 玻璃胶囊按钮：聚焦白底黑字，主按钮常态 Music 红
 struct TVPillButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
     var primary = false
@@ -43,23 +47,28 @@ struct TVPillButtonStyle: ButtonStyle {
             .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundColor(isFocused ? Color.black
                              : (primary ? Color.white : (destructive ? Theme.danger : Color.white)))
-            .padding(.horizontal, compact ? 14 : 26)
-            .padding(.vertical, compact ? 6 : 12)
-            .tvGlass(cornerRadius: 999,
-                     tint: primary ? Theme.accent : (destructive ? Theme.danger : .white),
-                     focused: isFocused, strong: primary)
-            .scaleEffect(isFocused ? 1.04 : 1.0)
+            .padding(.horizontal, compact ? 16 : 26)
+            .padding(.vertical, compact ? 8 : 12)
+            .background(
+                isFocused ? Color.white
+                    : (primary ? Theme.accent : (destructive ? Theme.danger.opacity(0.16) : Color.white.opacity(0.10))),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().stroke(Color.white.opacity(isFocused ? 0.90 : 0.18), lineWidth: 1)
+            )
+            .scaleEffect(isFocused ? 1.05 : 1.0)
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
 
-/// 液态玻璃列表行按钮：聚焦时高光提亮
+/// 液态玻璃列表行按钮：聚焦时高通透提亮与细亮描边
 struct AMListRowButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .tvGlass(cornerRadius: 16, focused: isFocused)
+            .tvGlass(cornerRadius: 18, focused: isFocused)
             .scaleEffect(isFocused ? 1.008 : 1.0)
     }
 }

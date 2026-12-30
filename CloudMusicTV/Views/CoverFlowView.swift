@@ -156,7 +156,10 @@ struct CoverFlowView: View {
     private func coverArt(_ album: AlbumGroup) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 18)
-                .fill(.ultraThinMaterial)
+                .fill(LinearGradient(
+                    colors: [Color.white.opacity(0.10), Color.black.opacity(0.12)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
             if let urlString = album.coverURL, let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {

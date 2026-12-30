@@ -37,6 +37,17 @@ final class MetadataService {
 
     private init() {}
 
+    /// 临时覆盖歌词来源（「更换歌词」用），切歌后自动复位
+    var lyricSourceOverride: String?
+
+    func clearLyricCache(for trackID: String) {
+        lyricCache.removeValue(forKey: trackID)
+    }
+
+    func effectiveLyricSource(for cfg: MetadataConfig) -> String {
+        lyricSourceOverride ?? cfg.effectiveLyricSource
+    }
+
     /// API 配置变更后清空缓存，下一首立即生效
     func clearCache() {
         lyricCache.removeAll()
@@ -52,7 +63,7 @@ final class MetadataService {
         guard cfg.isEnabled else { return nil }
         if let cached = lyricCache[track.id] { return cached }
         var text: String?
-        switch cfg.effectiveLyricSource {
+        switch effectiveLyricSource(for: cfg) {
         case "netease":
             if let match = await matchSong(track), let id = Int(match.id) {
                 text = await neteaseLyric(id)
@@ -101,7 +112,7 @@ final class MetadataService {
 
     private func request(_ url: URL) -> URLRequest {
         var req = URLRequest(url: url)
-        req.timeoutInterval = 15
+        req.timeoutInterval = 7
         req.setValue(ua, forHTTPHeaderField: "User-Agent")
         return req
     }
@@ -128,18 +139,19 @@ final class MetadataService {
         for q in queries {
             let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
             // 1) cloudsearch/pc：单请求即可拿到 al.picUrl（专辑封面，非歌手占位图）
-            if let url = URL(string: "https://music.163.com/api/cloudsearch/pc?s=\(encoded)&type=1&limit=10"),
+            if let url = URL(string: "https://music.163.com/api/cloudsearch/pc?s=\(encoded)&type=1&limit=5"),
                let obj = await requestJSON(url, referer: "https://music.163.com/"),
                let songs = cloudSongs(obj) {
                 all.append(contentsOf: songs)
             }
             // 2) 旧版 search/get/web
             if all.isEmpty,
-               let url = URL(string: "https://music.163.com/api/search/get/web?s=\(encoded)&type=1&limit=10"),
+               let url = URL(string: "https://music.163.com/api/search/get/web?s=\(encoded)&type=1&limit=5"),
                let obj = await requestJSON(url, referer: "https://music.163.com/"),
                let songs = webSongs(obj) {
                 all.append(contentsOf: songs)
             }
+            // 命中候选即停止，避免为同一首歌串行发第二轮搜索，加快封面显示
             if !all.isEmpty { break }
         }
         guard let best = pickBest(all, for: track) else { return nil }
@@ -283,7 +295,7 @@ final class MetadataService {
     private func customLyric(_ track: Track, template: String) async -> String? {
         guard let urlString = fill(template, for: track), let url = URL(string: urlString) else { return nil }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 15
+        req.timeoutInterval = 7
         req.setValue(ua, forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await session.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode ?? 500 < 400 else { return nil }

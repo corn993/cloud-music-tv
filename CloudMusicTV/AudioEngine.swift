@@ -362,6 +362,7 @@ final class AudioEngine: ObservableObject {
 
     func play(_ track: Track, queue: [Track]? = nil) {
         if let q = queue { self.queue = q }
+        MetadataService.shared.lyricSourceOverride = nil
         playGeneration += 1
         let gen = playGeneration
         errorMessage = nil
@@ -423,6 +424,44 @@ final class AudioEngine: ObservableObject {
     func retry() {
         guard let track = current else { return }
         play(track)
+    }
+
+    /// 当前生效的歌词来源名称（供「更换歌词」显示）
+    var lyricSourceLabel: String {
+        let cfg = TokenStore.shared.metadataConfig
+        switch MetadataService.shared.effectiveLyricSource(for: cfg) {
+        case "netease": return "内置网易云"
+        case "custom": return "自定义 API"
+        default: return "仅本地歌词"
+        }
+    }
+
+    /// 更换当前歌曲的歌词来源并立即重新匹配（本地同名 .lrc 始终优先）
+    func changeLyrics() {
+        guard let track = current else { return }
+        let cfg = TokenStore.shared.metadataConfig
+        let order = ["netease", "custom", "off"]
+        let cur = MetadataService.shared.effectiveLyricSource(for: cfg)
+        let idx = order.firstIndex(of: cur) ?? -1
+        let target = order[(idx + 1) % order.count]
+        MetadataService.shared.lyricSourceOverride = target
+        MetadataService.shared.clearLyricCache(for: track.id)
+        lyrics = []
+        let gen = playGeneration
+        Task { @MainActor in
+            let local = await self.loadLyricText(for: track)
+            var text: String?
+            if let local = local, !local.isEmpty {
+                text = local
+            } else if target != "off" {
+                text = await MetadataService.shared.lyrics(for: track)
+            }
+            guard gen == self.playGeneration else { return }
+            self.lyrics = LyricParser.parse(text ?? "")
+            self.updateLyricIndex()
+            let name = target == "netease" ? "内置网易云" : (target == "custom" ? "自定义 API" : "仅本地歌词")
+            ToastCenter.shared.show("已更换歌词来源：\(name)")
+        }
     }
 
     private func loadLyricText(for track: Track) async -> String? {

@@ -15,7 +15,6 @@ struct NowPlayingView: View {
     @State private var isFavorite = false
     @State private var showMore = false
     @State private var showQueue = false
-    @State private var showMetadata = false
 
     private var track: Track? { audio.current }
     private var palette: ArtworkColors {
@@ -37,7 +36,7 @@ struct NowPlayingView: View {
                 LyricsStage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .disabled(showMore || showQueue || showMetadata)
+            .disabled(showMore || showQueue)
             .padding(.horizontal, 80)
             // 顶部为导航栏留位，底部对称留白，整体垂直居中
             .padding(.top, 100)
@@ -50,9 +49,6 @@ struct NowPlayingView: View {
             if showQueue {
                 queueMenu
             }
-            if showMetadata {
-                MetadataSettingsView { showMetadata = false }
-            }
         }
         .onAppear { syncFavorite() }
         .onChange(of: audio.current?.id) { _, _ in syncFavorite() }
@@ -60,9 +56,6 @@ struct NowPlayingView: View {
             if showing { menuFocus = .close }
         }
         .onChange(of: showQueue) { _, showing in
-            if showing { menuFocus = .close }
-        }
-        .onChange(of: showMetadata) { _, showing in
             if showing { menuFocus = .close }
         }
     }
@@ -238,10 +231,10 @@ struct NowPlayingView: View {
                 .focused($menuFocus, equals: .library)
 
                 Button {
+                    audio.changeLyrics()
                     showMore = false
-                    showMetadata = true
                 } label: {
-                    Label("封面与歌词 API", systemImage: "music.mic")
+                    Label("更换歌词（\(audio.lyricSourceLabel)）", systemImage: "text.quote")
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

@@ -28,7 +28,7 @@ struct QRLoginView: View {
                                 .cornerRadius(18)
                         } else {
                             RoundedRectangle(cornerRadius: 18)
-                                .fill(Color.white.opacity(0.08))
+                                .fill(Color.white.opacity(0.10))
                                 .frame(width: 300, height: 300)
                                 .overlay(ProgressView())
                         }

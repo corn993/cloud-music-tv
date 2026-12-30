@@ -5,6 +5,7 @@ struct SettingsView: View {
     /// 全屏目录页关闭后，tvOS 焦点常停留在已消失的 cover 上；用显式焦点把焦点拉回设置页
     @FocusState private var rescanFocused: Bool
     @State private var config: MetadataConfig = TokenStore.shared.metadataConfig
+    @State private var showMetadataDetail = false
 
     private var account: Account? {
         store.accounts.first { $0.provider == .baidu }
@@ -75,7 +76,7 @@ struct SettingsView: View {
                             }
                         }
                         .padding(22)
-                        .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                        .tvGlass(cornerRadius: 18)
                         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.border, lineWidth: 1))
 
                         // 封面与歌词 API
@@ -95,6 +96,11 @@ struct SettingsView: View {
                                 .foregroundColor(Theme.textSecondary)
 
                             HStack(spacing: 14) {
+                                Button { showMetadataDetail = true } label: {
+                                    Label("分别设置来源", systemImage: "slider.horizontal.3")
+                                }
+                                .buttonStyle(TVPillButtonStyle(compact: true))
+
                                 Button { setPreset("netease") } label: {
                                     Label("内置网易云", systemImage: config.preset == "netease" ? "checkmark.circle.fill" : "circle")
                                 }
@@ -122,7 +128,8 @@ struct SettingsView: View {
                                             .font(.footnote)
                                             .foregroundColor(Theme.text)
                                             .padding(12)
-                                            .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
+                                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.16), lineWidth: 1))
                                             .onChange(of: config.lyricAPI) { _, _ in saveConfig() }
                                     }
                                     VStack(alignment: .leading, spacing: 6) {
@@ -134,7 +141,8 @@ struct SettingsView: View {
                                             .font(.footnote)
                                             .foregroundColor(Theme.text)
                                             .padding(12)
-                                            .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
+                                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.16), lineWidth: 1))
                                             .onChange(of: config.coverAPI) { _, _ in saveConfig() }
                                     }
                                 }
@@ -149,7 +157,7 @@ struct SettingsView: View {
                             }
                         }
                         .padding(22)
-                        .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                        .tvGlass(cornerRadius: 18)
                         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.border, lineWidth: 1))
                     }
                     .padding(.horizontal, 60)
@@ -180,6 +188,9 @@ struct SettingsView: View {
                     Text(err).font(.caption).foregroundColor(Theme.danger).padding(.horizontal, 60)
                 }
             }
+        }
+        .fullScreenCover(isPresented: $showMetadataDetail) {
+            MetadataSettingsView { showMetadataDetail = false }
         }
         .onAppear { restoreFocus() }
         .onChange(of: store.showFlow) { _, isShowing in

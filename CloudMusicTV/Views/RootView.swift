@@ -222,7 +222,7 @@ struct TrackRow: View {
                         .font(.title3)
                         .foregroundColor(TokenStore.shared.isFavorite(track.id) ? Theme.gold : Theme.textSecondary)
                         .frame(width: 52, height: 52)
-                        .background(Theme.surface.opacity(0.7), in: Circle())
+                        .background(Color.white.opacity(0.10), in: Circle())
                 }
                 .buttonStyle(TVCircleButtonStyle(compact: true))
             }
