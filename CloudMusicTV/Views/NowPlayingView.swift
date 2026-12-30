@@ -29,17 +29,19 @@ struct NowPlayingView: View {
         ZStack {
             darkBackdrop
 
-            HStack(alignment: .top, spacing: 140) {
+            HStack(alignment: .center, spacing: 140) {
                 leftColumn
                     .frame(width: 630, alignment: .leading)
+                    .frame(maxHeight: .infinity, alignment: .center)
 
                 LyricsStage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .disabled(showMore || showQueue || showMetadata)
             .padding(.horizontal, 80)
+            // 顶部为导航栏留位，底部对称留白，整体垂直居中
             .padding(.top, 100)
-            .padding(.bottom, 30)
+            .padding(.bottom, 100)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if showMore {
@@ -489,6 +491,7 @@ private struct LyricsStage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
+            Spacer(minLength: 0)
             if audio.lyrics.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(audio.current?.title ?? "准备播放")
@@ -508,8 +511,7 @@ private struct LyricsStage: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, 30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.25), value: idx)
     }
 
