@@ -189,10 +189,9 @@ struct NowPlayingView: View {
 
     private var moreMenu: some View {
         ZStack {
-            Button { showMore = false } label: {
-                Color.black.opacity(0.42).ignoresSafeArea()
-            }
-            .buttonStyle(.plain)
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .onTapGesture { showMore = false }
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -274,10 +273,9 @@ struct NowPlayingView: View {
     /// 播放列表面板：显示当前队列，点选任一曲目立即播放
     private var queueMenu: some View {
         ZStack {
-            Button { showQueue = false } label: {
-                Color.black.opacity(0.42).ignoresSafeArea()
-            }
-            .buttonStyle(.plain)
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .onTapGesture { showQueue = false }
 
             VStack(alignment: .leading, spacing: 14) {
                 HStack {

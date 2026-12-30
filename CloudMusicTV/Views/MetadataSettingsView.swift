@@ -8,10 +8,9 @@ struct MetadataSettingsView: View {
 
     var body: some View {
         ZStack {
-            Button(action: onClose) {
-                Color.black.opacity(0.50).ignoresSafeArea()
-            }
-            .buttonStyle(.plain)
+            Color.black.opacity(0.50)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onClose)
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
